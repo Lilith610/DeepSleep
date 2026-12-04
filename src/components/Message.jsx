@@ -529,10 +529,11 @@ function Markdown({ content, highlight = true, notify }) {
   )
 }
 
-function ThinkingBox({ content, live, defaultOpen = false }) {
+function ThinkingBox({ content, live, label, defaultOpen = false }) {
   const { t } = useI18n()
   const [open, setOpen] = useState(defaultOpen)
   const wasLive = useRef(false)
+  const bodyRef = useRef(null)
 
   useEffect(() => {
     if (live) {
@@ -541,13 +542,20 @@ function ThinkingBox({ content, live, defaultOpen = false }) {
     }
   }, [live])
 
+  // 边想边往下滚，像在盯它脑子里打字
+  useEffect(() => {
+    if (!live || !open) return
+    const node = bodyRef.current
+    if (node) node.scrollTop = node.scrollHeight
+  }, [content, live, open])
+
   if (!content) return null
 
   return (
     <div className="thinking-box">
       <button type="button" className="thinking-trigger" data-open={open} onClick={() => setOpen((value) => !value)}>
         <BrainCircuit size={13} />
-        <span>{live ? t('正在深度思考') : t('已深度思考')}</span>
+        <span>{live ? (label || t('正在深度思考')) : t('已深度思考')}</span>
         {live && (
           <span className="inline-flex items-center gap-[3px]">
             <i className="thinking-dot" /><i className="thinking-dot" /><i className="thinking-dot" />
@@ -555,7 +563,12 @@ function ThinkingBox({ content, live, defaultOpen = false }) {
         )}
         <ChevronDown size={13} className="chevron" />
       </button>
-      {open && <div className={cn('thinking-content', live && 'is-live')}>{content}</div>}
+      {open && (
+        <div ref={bodyRef} className={cn('thinking-content', live && 'is-live')}>
+          {content}
+          {live && <span className="thinking-caret" aria-hidden="true" />}
+        </div>
+      )}
     </div>
   )
 }
@@ -888,8 +901,28 @@ function Message({
         <ThinkingBox
           content={message.thinking}
           live={message.status === 'streaming' && !message.content}
+          label={message.agentPhase === 'run' ? t('思考完了，正在动手') : (message.agentRound ? t('第 {n} 轮思考中', { n: message.agentRound }) : t('正在深度思考'))}
           defaultOpen={Boolean(message.generated)}
         />
+
+        {message.status === 'streaming' && (message.agentRound || message.agentAction) && (
+          <div className="agent-activity" data-phase={message.agentPhase || 'thinking'}>
+            <span className="agent-activity-orb" />
+            <span className="agent-activity-text">
+              {message.agentPhase === 'run'
+                ? t('正在执行')
+                : t('第 {n} 轮 · 思考中', { n: message.agentRound || 1 })}
+            </span>
+            {message.agentPhase === 'run' && message.agentAction && (
+              <code className="agent-activity-cmd">{message.agentAction}</code>
+            )}
+            {message.agentPhase === 'thinking' && (
+              <span className="agent-activity-dots">
+                <i /><i /><i />
+              </span>
+            )}
+          </div>
+        )}
 
         {workTabs && !editing && (
           <div className="message-view-tabs">

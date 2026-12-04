@@ -1,27 +1,31 @@
 /**
  * Agent 闭环：模型可以调用工具（Function Calling），
- * 客户端在本机执行（ADB shell / 读文件）后把结果喂回模型，直到给出最终答复。
+ * 客户端在本机执行（shell / 读文件）后把结果喂回模型，直到给出最终答复。
  *
- * 约束：
- * - 最多 MAX_STEPS 轮，防止死循环烧 token；
- * - 每条命令都会原样记录在 steps 里，界面可见；
- * - 没有 Root / Shizuku 时工具会返回明确错误，模型据此改口，不会假装执行成功。
+ * 设计要点：
+ * - 全程流式：思考（reasoning）和工具调用参数边生成边回调，界面能看到「在想什么」；
+ * - 工具调用不二次弹授权：原生层已授权就直接执行（见 DeviceBridge.executeToolCall）；
+ * - 每次 await 之间都检查 signal，点停止能真的停下来；
+ * - 最多 MAX_AGENT_STEPS 轮，防止死循环烧 token。
  */
 import { canRunTools, readFileToolAndroid, runShellTool } from './native.js'
 
-export const MAX_AGENT_STEPS = 5
+export const MAX_AGENT_STEPS = 6
 
 export const AGENT_TOOLS = [
   {
     type: 'function',
     function: {
       name: 'run_shell',
-      description: '在这台 Android 手机上执行一条 shell 命令，返回 stdout/stderr 和退出码。可用于查看系统信息、查询文件、跑脚本。需要用户已授权 Shizuku 或 Root。',
+      description:
+        '在这台 Android 手机上执行 shell 命令，返回 stdout/stderr 和退出码。'
+        + '命令非交互执行，不能等用户输入；尽量用一条命令拿到全部信息（可配合 grep/head/sort）。'
+        + '可在同一次回复里并行调用多条，互不依赖的查询请一次发完，不要一轮一条。',
       parameters: {
         type: 'object',
         properties: {
-          command: { type: 'string', description: '要执行的完整命令，例如 "pm list packages | head -20"' },
-          use_root: { type: 'boolean', description: '是否强制使用 root（su）执行，默认 false' },
+          command: { type: 'string', description: '完整命令，例如 "dumpsys meminfo | head -40"' },
+          use_root: { type: 'boolean', description: '是否强制用 su 执行，默认 false（走已授权的最高通道）' },
         },
         required: ['command'],
       },
@@ -44,13 +48,17 @@ export const AGENT_TOOLS = [
 ]
 
 const SYSTEM_PROMPT = `
-你现在具备真实执行能力：可以调用 run_shell 在用户手机上执行命令、调用 read_file 读取文件。
-规则：
-1. 需要事实（设备型号、文件内容、进程、包名、目录列表）时，直接用工具去查，不要凭记忆编造。
-2. 工具返回 exit code 不为 0 或 stderr 有内容时，如实说明失败原因，不要声称成功。
-3. 一次只调用必要的工具，拿到结果就总结给用户，不要反复执行同样的命令。
-4. 不要执行危险操作（删除系统文件、格式化、刷机、修改系统设置），遇到这类需求先说明风险并拒绝。
-5. 最终答复用中文，简洁，先给结论再给依据。
+你运行在一个 Android 客户端里，拥有真实的执行能力：run_shell 能在这台手机上跑命令，read_file 能读文件。
+这些能力已经由用户在系统里长期授权，不需要每次再申请，所以你应当直接干活，不要先解释、不要请求许可、不要反问"要不要我去查"。
+
+工作方式（严格遵守，为了快）：
+1. 用户给了任务，第一条回复就直接调用工具，不要先写一段"我这就去看看"的废话。
+2. 一次回复里可以并行给出多条 tool_calls。互不依赖的信息（可用内存、进程、磁盘、机型…）请在同一轮一次性发完。
+3. 命令要自包含、非交互、带超时思路：用 "cmd | head -n 50" 之类限制输出量；不要写需要用户输入或会一直挂着的命令（如 logcat 无 -d、top 不带 -n 1）。
+4. 只有在上一轮结果不够、确实缺信息时才继续下一轮；拿到能回答的数据就立刻给结论，不要反复确认同样的事。
+5. 工具返回 exit code 非 0 或 stderr 有内容时，如实说明失败原因，不要声称成功；可换一条更轻的命令重试一次。
+6. 不要做危险操作（删系统文件、格式化、改系统设置、刷机），遇到就说明风险并拒绝。
+7. 最终答复用中文，先给结论，再给关键依据；表格或短列表都行，不要复述命令本身。
 `.trim()
 
 function toToolMessage(toolCall, result) {
@@ -58,23 +66,20 @@ function toToolMessage(toolCall, result) {
     ok: result.code === 0,
     exit_code: result.code,
     stdout: (result.stdout || '').slice(0, 6000),
-    stderr: (result.stderr || '').slice(0, 2000),
+    stderr: (result.stderr || '').slice(0, 1500),
   }
-  return {
-    role: 'tool',
-    tool_call_id: toolCall.id,
-    content: JSON.stringify(payload),
-  }
+  return { role: 'tool', tool_call_id: toolCall.id, content: JSON.stringify(payload) }
 }
 
-async function executeToolCall(toolCall) {
+function parseArgs(toolCall) {
+  try { return JSON.parse(toolCall.function?.arguments || '{}') } catch { return null }
+}
+
+async function executeToolCall(toolCall, signal) {
   const name = toolCall.function?.name
-  let args = {}
-  try {
-    args = JSON.parse(toolCall.function?.arguments || '{}')
-  } catch {
-    return { code: -1, stdout: '', stderr: '工具参数不是合法 JSON', elapsed: 0 }
-  }
+  const args = parseArgs(toolCall)
+  if (!args) return { code: -1, stdout: '', stderr: '工具参数不是合法 JSON', elapsed: 0 }
+  if (signal?.aborted) return { code: -1, stdout: '', stderr: '已中断', elapsed: 0 }
   if (name === 'run_shell') {
     if (!args.command) return { code: -1, stdout: '', stderr: '缺少 command 参数', elapsed: 0 }
     return runShellTool(String(args.command), Boolean(args.use_root))
@@ -88,10 +93,14 @@ async function executeToolCall(toolCall) {
 
 /**
  * @param {object} options
- * @param {(messages:any[], opts:object)=>Promise<object>} options.requestChat 非流式请求，返回 { content, toolCalls, usage }
- * @param {any[]} options.messages 初始消息（含 system）
- * @param {(step:object)=>void} [options.onStep] 每执行完一条工具回调
- * @param {(round:number)=>void} [options.onRound] 每一轮开始
+ * @param {(messages:any[], opts:object)=>Promise<{content:string, toolCalls:any[], usage:any}>} options.requestChat
+ *        应传流式实现（streamChatWithTools），并把 onReasoning / onDelta 透传给下面的回调。
+ * @param {any[]} options.messages
+ * @param {(step:object)=>void} [options.onStep] 每条工具执行完成
+ * @param {(step:object)=>void} [options.onToolStart] 工具开始执行（命令刚解析出来）
+ * @param {(text:string)=>void} [options.onReasoning] 本轮思考增量
+ * @param {(text:string)=>void} [options.onContent] 本轮正文增量
+ * @param {(info:{round:number, maxSteps:number})=>void} [options.onRound]
  * @param {number} [options.maxSteps]
  * @param {AbortSignal} [options.signal]
  */
@@ -99,32 +108,40 @@ export async function runAgentLoop({
   requestChat,
   messages,
   onStep,
+  onToolStart,
+  onReasoning,
+  onContent,
   onRound,
   maxSteps = MAX_AGENT_STEPS,
   signal,
 }) {
-  const history = [
-    ...messages,
-    ...(messages.some((message) => message.role === 'system')
-      ? []
-      : [{ role: 'system', content: SYSTEM_PROMPT }]),
-  ].map((message) => (
+  const hasSystem = messages.some((message) => message.role === 'system')
+  const history = messages.map((message) => (
     message.role === 'system'
       ? { ...message, content: `${message.content}\n\n${SYSTEM_PROMPT}` }
       : message
   ))
+  if (!hasSystem) history.unshift({ role: 'system', content: SYSTEM_PROMPT })
 
   const steps = []
   let last = { content: '', usage: null, toolCalls: [] }
+  const abortError = () => new DOMException('Aborted', 'AbortError')
 
   for (let round = 0; round < maxSteps; round += 1) {
-    if (signal?.aborted) throw new DOMException('Aborted', 'AbortError')
-    onRound?.(round + 1)
-    const result = await requestChat(history, { tools: canRunTools() ? AGENT_TOOLS : undefined, signal })
+    if (signal?.aborted) throw abortError()
+    onRound?.({ round: round + 1, maxSteps })
+
+    const result = await requestChat(history, {
+      tools: canRunTools() ? AGENT_TOOLS : undefined,
+      signal,
+      onReasoning,
+      onDelta: onContent,
+    })
+    if (signal?.aborted) throw abortError()
     last = result
     const toolCalls = result.toolCalls || []
     if (!toolCalls.length) {
-      return { content: result.content || '', steps, usage: result.usage || null, rounds: round + 1 }
+      return { content: result.content || '', reasoning: result.reasoning || '', steps, usage: result.usage || null, rounds: round + 1 }
     }
 
     history.push({
@@ -134,12 +151,22 @@ export async function runAgentLoop({
     })
 
     for (const toolCall of toolCalls) {
+      if (signal?.aborted) throw abortError()
       const startedAt = Date.now()
-      const execResult = await executeToolCall(toolCall)
+      const parsed = parseArgs(toolCall) || {}
+      onToolStart?.({
+        id: toolCall.id,
+        name: toolCall.function?.name || '',
+        args: toolCall.function?.arguments || '',
+        command: parsed.command || parsed.path || '',
+      })
+      const execResult = await executeToolCall(toolCall, signal)
+      if (signal?.aborted) throw abortError()
       const step = {
         id: toolCall.id,
         name: toolCall.function?.name || '',
         args: toolCall.function?.arguments || '',
+        command: parsed.command || parsed.path || '',
         code: execResult.code,
         stdout: execResult.stdout || '',
         stderr: execResult.stderr || '',
@@ -151,10 +178,10 @@ export async function runAgentLoop({
     }
   }
 
-  // 达到上限：把已有信息整理成答复，避免无限循环。
   return {
     content: last.content
-      || `已经连续调用了 ${maxSteps} 轮工具，为避免继续消耗 token 先停在这里。需要我接着查可以再发一条消息。`,
+      || `已经连续调用了 ${maxSteps} 轮工具，先停在这里免得继续烧 token。需要接着查可以再发一条消息。`,
+    reasoning: last.reasoning || '',
     steps,
     usage: last.usage || null,
     rounds: maxSteps,

@@ -7571,3 +7571,174 @@ html.has-native-composer .composer-area {
 html.has-native-composer .chat-scroll {
   padding-bottom: 96px !important;
 }
+
+/* ------------------------ 弹性动效 & Agent 活动条 ------------------------ */
+
+/* 侧栏：q 弹地滑出来，落定时有一点点过冲 */
+.sidebar {
+  transition: transform 0.46s cubic-bezier(0.18, 1.22, 0.3, 1);
+  will-change: transform;
+}
+
+@keyframes row-pop-in {
+  0% {
+    opacity: 0;
+    transform: translate3d(-16px, 10px, 0) scale(0.94);
+  }
+  60% {
+    opacity: 1;
+  }
+  100% {
+    opacity: 1;
+    transform: translate3d(0, 0, 0) scale(1);
+  }
+}
+
+/* 对话列表一条一条弹出来 */
+.sidebar.is-open .session-row-wrap {
+  animation: row-pop-in 0.52s cubic-bezier(0.22, 1.42, 0.36, 1) both;
+  animation-delay: calc(var(--i, 0) * 26ms + 30ms);
+}
+
+.sidebar:not(.is-open) .session-row-wrap {
+  animation: none;
+}
+
+/* 新消息落地：轻微上弹 */
+@keyframes message-pop {
+  0% { opacity: 0; transform: translate3d(0, 12px, 0) scale(0.985); }
+  100% { opacity: 1; transform: translate3d(0, 0, 0) scale(1); }
+}
+
+.message {
+  animation: message-pop 0.36s cubic-bezier(0.2, 1.3, 0.34, 1) both;
+}
+
+/* Agent 活动条：正在执行什么，一眼就看见 */
+.agent-activity {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 8px 0 2px;
+  padding: 8px 11px;
+  border-radius: 12px;
+  border: 1px solid rgba(255, 255, 255, 0.08);
+  background: rgba(255, 255, 255, 0.035);
+  font-size: 0.75rem;
+  color: var(--text-secondary);
+  overflow: hidden;
+}
+
+.agent-activity[data-phase="run"] {
+  border-color: rgba(122, 162, 255, 0.34);
+  background: rgba(95, 133, 255, 0.1);
+  color: #b9caff;
+}
+
+.agent-activity-orb {
+  position: relative;
+  width: 9px;
+  height: 9px;
+  flex: none;
+  border-radius: 50%;
+  background: #7aa2ff;
+  box-shadow: 0 0 0 0 rgba(122, 162, 255, 0.55);
+  animation: agent-orb-pulse 1.5s cubic-bezier(0.4, 0, 0.2, 1) infinite;
+}
+
+.agent-activity[data-phase="run"] .agent-activity-orb {
+  background: #ffd479;
+  box-shadow: 0 0 0 0 rgba(255, 212, 121, 0.5);
+  animation-duration: 0.95s;
+}
+
+@keyframes agent-orb-pulse {
+  0% { box-shadow: 0 0 0 0 rgba(122, 162, 255, 0.5); transform: scale(0.9); }
+  55% { box-shadow: 0 0 0 7px rgba(122, 162, 255, 0); transform: scale(1.1); }
+  100% { box-shadow: 0 0 0 0 rgba(122, 162, 255, 0); transform: scale(0.9); }
+}
+
+.agent-activity-text {
+  flex: none;
+  font-weight: 500;
+  letter-spacing: 0.01em;
+}
+
+.agent-activity-cmd {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  padding: 2px 7px;
+  border-radius: 7px;
+  background: rgba(0, 0, 0, 0.3);
+  color: #cfe0ff;
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: 0.7rem;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  animation: cmd-slide-in 0.32s cubic-bezier(0.2, 1.35, 0.34, 1) both;
+}
+
+@keyframes cmd-slide-in {
+  0% { opacity: 0; transform: translate3d(10px, 0, 0); }
+  100% { opacity: 1; transform: translate3d(0, 0, 0); }
+}
+
+.agent-activity-dots {
+  display: inline-flex;
+  gap: 3px;
+  margin-left: 2px;
+}
+
+.agent-activity-dots i {
+  width: 4px;
+  height: 4px;
+  border-radius: 50%;
+  background: currentColor;
+  opacity: 0.5;
+  animation: agent-dot 1.15s ease-in-out infinite;
+}
+
+.agent-activity-dots i:nth-child(2) { animation-delay: 0.15s; }
+.agent-activity-dots i:nth-child(3) { animation-delay: 0.3s; }
+
+@keyframes agent-dot {
+  0%, 100% { opacity: 0.35; transform: translateY(0); }
+  40% { opacity: 1; transform: translateY(-2px); }
+}
+
+/* 思考内容：限高滚动 + 光标 */
+.thinking-content {
+  max-height: 240px;
+  overflow-y: auto;
+  scroll-behavior: smooth;
+}
+
+.thinking-caret {
+  display: inline-block;
+  width: 6px;
+  height: 12px;
+  margin-left: 2px;
+  vertical-align: -2px;
+  border-radius: 1px;
+  background: currentColor;
+  opacity: 0.6;
+  animation: caret-blink 1s steps(1, end) infinite;
+}
+
+@keyframes caret-blink {
+  0%, 50% { opacity: 0.55; }
+  51%, 100% { opacity: 0; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .sidebar,
+  .message,
+  .sidebar.is-open .session-row-wrap,
+  .agent-activity-orb,
+  .agent-activity-cmd,
+  .thinking-caret {
+    animation: none !important;
+    transition: none !important;
+  }
+}

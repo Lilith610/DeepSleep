@@ -401,3 +401,133 @@ export async function requestChatWithTools({
     finishReason: choice.finish_reason || '',
   }
 }
+
+/**
+ * 流式 + Function Calling：边生成边回调思考/正文/工具调用片段。
+ * 比非流式更早看到「我在想什么」，工具调用也能在生成结束的瞬间拿到。
+ * 返回 { content, reasoning, toolCalls, usage, finishReason }。
+ */
+export async function streamChatWithTools({
+  apiKey,
+  baseUrl = 'https://api.deepseek.com',
+  model = DEFAULT_MODEL,
+  deepThink = false,
+  messages,
+  tools,
+  signal,
+  onDelta,
+  onReasoning,
+  onToolCall,
+}) {
+  if (!apiKey) throw new Error('NO_API_KEY')
+  let response
+  try {
+    response = await fetch(endpoint(baseUrl, '/chat/completions'), {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: `Bearer ${apiKey}`,
+      },
+      body: JSON.stringify({
+        model,
+        messages,
+        stream: true,
+        stream_options: { include_usage: true },
+        thinking: { type: deepThink ? 'enabled' : 'disabled' },
+        ...(tools?.length ? { tools, tool_choice: 'auto' } : {}),
+        max_tokens: 8192,
+      }),
+      signal,
+    })
+  } catch (error) {
+    if (error?.name === 'AbortError') throw error
+    throw new Error('无法连接 API：请检查网络，或确认 Base URL 允许浏览器跨域访问。')
+  }
+
+  if (!response.ok) {
+    let body = null
+    try { body = await response.json() } catch { /* ignore */ }
+    throw new Error(friendlyError(response.status, body))
+  }
+  if (!response.body) throw new Error('当前浏览器不支持流式响应，请升级浏览器后重试。')
+
+  const reader = response.body.getReader()
+  const decoder = new TextDecoder('utf-8')
+  let buffer = ''
+  let content = ''
+  let reasoning = ''
+  let usage = null
+  let finishReason = ''
+  let finished = false
+  const calls = new Map()
+
+  const takeCall = (index) => {
+    if (!calls.has(index)) {
+      calls.set(index, { id: '', type: 'function', function: { name: '', arguments: '' }, index })
+    }
+    return calls.get(index)
+  }
+
+  const handleEvent = (chunk) => {
+    for (const line of chunk.split('\n')) {
+      const trimmed = line.trim()
+      if (!trimmed.startsWith('data:')) continue
+      const data = trimmed.slice(5).trim()
+      if (!data) continue
+      if (data === '[DONE]') { finished = true; continue }
+      let payload
+      try { payload = JSON.parse(data) } catch { continue }
+      if (payload.error) throw new Error(payload.error.message || '生成失败')
+      if (payload.usage) usage = payload.usage
+      const choice = payload.choices?.[0]
+      if (!choice) continue
+      const delta = choice.delta || {}
+      if (typeof delta.reasoning_content === 'string' && delta.reasoning_content) {
+        reasoning += delta.reasoning_content
+        onReasoning?.(delta.reasoning_content, reasoning)
+      }
+      if (typeof delta.content === 'string' && delta.content) {
+        content += delta.content
+        onDelta?.(delta.content, content)
+      }
+      if (Array.isArray(delta.tool_calls)) {
+        for (const piece of delta.tool_calls) {
+          const index = typeof piece.index === 'number' ? piece.index : 0
+          const call = takeCall(index)
+          if (piece.id) call.id = piece.id
+          if (piece.type) call.type = piece.type
+          const fn = piece.function || {}
+          if (fn.name) call.function.name += fn.name
+          if (typeof fn.arguments === 'string') call.function.arguments += fn.arguments
+          onToolCall?.(call.function.name, call.function.arguments, index)
+        }
+      }
+      if (choice.finish_reason) {
+        finishReason = choice.finish_reason
+        finished = true
+      }
+    }
+  }
+
+  while (!finished) {
+    const { done, value } = await reader.read()
+    if (done) break
+    buffer += decoder.decode(value, { stream: true })
+    const parts = buffer.split('\n\n')
+    buffer = parts.pop() || ''
+    for (const part of parts) handleEvent(part)
+  }
+  if (buffer.trim()) handleEvent(buffer)
+  reader.releaseLock()
+
+  const toolCalls = [...calls.entries()]
+    .sort((a, b) => a[0] - b[0])
+    .map(([, call], i) => ({
+      id: call.id || `call_${Date.now()}_${i}`,
+      type: 'function',
+      function: { name: call.function.name, arguments: call.function.arguments || '{}' },
+    }))
+    .filter((call) => call.function.name)
+
+  return { content, reasoning, toolCalls, usage, finishReason }
+}

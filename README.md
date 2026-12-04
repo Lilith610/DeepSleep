@@ -14,9 +14,9 @@
 
 ## 📥 直接下载安装
 
-[![下载 APK](https://img.shields.io/badge/下载-APK%20v1.0.0-4d6bfe?style=for-the-badge&logo=android)](https://github.com/Lilith610/DeepSleep/releases/latest/download/DeepSleep-v1.0.0.apk)
+[![下载 APK](https://img.shields.io/badge/下载-APK%20v1.0.0-4d6bfe?style=for-the-badge&logo=android)](https://github.com/Lilith610/DeepSleep/releases/latest/download/DeepSleep.apk)
 
-- **安卓安装包（直接下载）**：<https://github.com/Lilith610/DeepSleep/releases/latest/download/DeepSleep-v1.0.0.apk>
+- **安卓安装包（直接下载）**：<https://github.com/Lilith610/DeepSleep/releases/latest/download/DeepSleep.apk>
 - **历史版本**：<https://github.com/Lilith610/DeepSleep/releases>
 - 安装提示：debug 签名，可直接覆盖安装；首次安装需在系统里允许「安装未知来源应用」。
 - 数据都存在本机，覆盖安装不会丢对话；卸载会连同应用私目录一起清除。

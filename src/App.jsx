@@ -8,7 +8,7 @@ import SettingsPage from './components/SettingsPage.jsx'
 import MusicPage from './components/MusicPage.jsx'
 import ImportOverlay from './components/ImportOverlay.jsx'
 import Splash from './components/Splash.jsx'
-import { buildApiMessages, DEFAULT_MODEL, getModel, MODELS, requestChatWithTools, streamChat, uploadDeepSeekFile } from './lib/api.js'
+import { buildApiMessages, DEFAULT_MODEL, getModel, MODELS, streamChat, streamChatWithTools, uploadDeepSeekFile } from './lib/api.js'
 import { importArchiveFile, summarizeImport } from './lib/archive.js'
 import { clearStoredSessions, loadApiConfig, loadSessions, saveApiConfig, saveSessions } from './lib/storage.js'
 import { canRunTools, getDeviceSnapshot } from './lib/native.js'
@@ -195,7 +195,11 @@ function AppShell() {
         return false
       }
       streamRef.current.controller?.abort()
-      await delay(120)
+      try { window.DeepSleepAndroid?.cancelToolCall?.() } catch { /* 浏览器环境忽略 */ }
+      streamRef.current = null
+      setIsStreaming(false)
+      setStreamingSessionId(null)
+      await delay(60)
     }
 
     let uploadedAttachments = []
@@ -321,19 +325,44 @@ function AppShell() {
       // 工作模式 + 有原生执行能力时，走 Agent 闭环（可调用 shell / 读文件）。
       if (mode === 'work' && canRunTools()) {
         const toolSteps = []
+        let round = 0
+        const pushAgentState = (patch) => {
+          updateAssistant(working.id, assistantMessage.id, {
+            content,
+            thinking,
+            toolSteps: [...toolSteps],
+            ...patch,
+          })
+        }
         try {
           const agentResult = await runAgentLoop({
             messages,
             signal: controller.signal,
-            maxSteps: 5,
-            onStep: (step) => {
-              toolSteps.push(step)
-              updateAssistant(working.id, assistantMessage.id, {
-                content: `正在执行第 ${toolSteps.length} 条命令：\`${step.name}\``,
-                toolSteps: [...toolSteps],
+            maxSteps: 6,
+            onRound: ({ round: n }) => {
+              if (round && thinking) thinking += '\n\n'
+              round = n
+              pushAgentState({ agentRound: n, agentPhase: 'thinking', agentAction: '' })
+            },
+            onReasoning: (delta) => {
+              thinking += delta
+              schedule()
+            },
+            onContent: (delta) => {
+              content += delta
+              schedule()
+            },
+            onToolStart: (tool) => {
+              pushAgentState({
+                agentPhase: 'run',
+                agentAction: tool.command || tool.name,
               })
             },
-            requestChat: (chatMessages, options) => requestChatWithTools({
+            onStep: (step) => {
+              toolSteps.push(step)
+              pushAgentState({ agentPhase: 'thinking', agentAction: '' })
+            },
+            requestChat: (chatMessages, options) => streamChatWithTools({
               apiKey: apiConfig.apiKey,
               baseUrl: apiConfig.baseUrl,
               model: effectiveModel,
@@ -341,15 +370,20 @@ function AppShell() {
               messages: chatMessages,
               tools: options?.tools,
               signal: controller.signal,
+              onReasoning: options.onReasoning,
+              onDelta: options.onDelta,
             }),
           })
           content = agentResult.content
+          if (agentResult.reasoning) thinking = agentResult.reasoning
           finalize({
             status: 'done',
             content,
             toolSteps: agentResult.steps,
             usage: agentResult.usage,
             agentRounds: agentResult.rounds,
+            agentPhase: '',
+            agentAction: '',
             streamError: '',
           })
           if (agentResult.limitReached) {
@@ -357,12 +391,12 @@ function AppShell() {
           }
         } catch (error) {
           if (error?.name === 'AbortError') {
-            finalize({ status: 'stopped', toolSteps })
+            finalize({ status: 'stopped', toolSteps, agentPhase: '', agentAction: '' })
             notify(t('已停止生成'), 'info')
             return
           }
           const message = error?.message || 'Agent 执行失败'
-          finalize({ status: 'error', streamError: message, toolSteps })
+          finalize({ status: 'error', streamError: message, toolSteps, agentPhase: '', agentAction: '' })
           notify(message, 'error', 4800)
           if (/API Key|401/.test(message)) setSettingsOpen(true)
         }
@@ -456,7 +490,14 @@ function AppShell() {
   }, [handleSend])
 
   const handleStop = useCallback(() => {
-    streamRef.current?.controller?.abort()
+    const active = streamRef.current
+    if (!active) return
+    active.controller?.abort()
+    // 杀掉原生还在跑的 shell，避免"点了停止命令还在跑"
+    try { window.DeepSleepAndroid?.cancelToolCall?.() } catch { /* 浏览器环境忽略 */ }
+    // 立刻复位按钮状态，别让人以为没点上
+    setIsStreaming(false)
+    setStreamingSessionId(null)
   }, [])
 
   const handleRegenerate = useCallback(async (sessionId) => {
@@ -715,7 +756,7 @@ function AppShell() {
         onImportFile={handleImportFile}
         onSend={handleSend}
         onStop={handleStop}
-        streaming={isStreaming}
+        streaming={isStreaming && streamingSessionId === activeId}
         onRegenerate={handleRegenerate}
         onRegenerateAt={handleRegenerateAt}
         onEditMessage={handleEditMessage}

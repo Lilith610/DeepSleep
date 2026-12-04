@@ -47,6 +47,9 @@ public class DeviceBridge {
     private final WebView webView;
     private final ExecutorService executor = Executors.newSingleThreadExecutor();
     private volatile boolean rootAvailable = false;
+    /** 当前正在跑的工具进程，停止按钮用它真把命令掐掉。 */
+    private volatile Process activeProcess = null;
+    private volatile boolean cancelRequested = false;
     private final Shizuku.OnRequestPermissionResultListener shizukuListener;
 
     public DeviceBridge(MainActivity activity, WebView webView) {
@@ -887,11 +890,22 @@ public class DeviceBridge {
                 outReader.start();
                 errReader.start();
 
-                boolean finished = proc.waitFor(45, TimeUnit.SECONDS);
-                if (!finished) {
-                    proc.destroy();
-                    err.append("\n[命令执行超时，已强制结束]");
+                activeProcess = proc;
+                cancelRequested = false;
+                boolean finished = false;
+                boolean cancelled = false;
+                long deadline = System.currentTimeMillis() + 25_000L;
+                while (true) {
+                    if (proc.waitFor(120, TimeUnit.MILLISECONDS)) { finished = true; break; }
+                    if (cancelRequested) { cancelled = true; break; }
+                    if (System.currentTimeMillis() > deadline) break;
                 }
+                if (!finished) {
+                    try { proc.destroyForcibly(); } catch (Throwable ignored) { /* ignore */ }
+                    if (cancelled) err.append("\n[已按用户要求中断]");
+                    else err.append("\n[命令执行超时，已强制结束]");
+                }
+                activeProcess = null;
                 outReader.join(800);
                 errReader.join(800);
                 String stderr = err.toString();
@@ -908,6 +922,31 @@ public class DeviceBridge {
                         System.currentTimeMillis() - started);
             }
         });
+    }
+
+    /** 前端点「停止」：真把正在跑的命令杀掉，而不是只断掉网络请求。 */
+    @JavascriptInterface
+    public void cancelToolCall() {
+        cancelRequested = true;
+        Process process = activeProcess;
+        if (process != null) {
+            try { process.destroyForcibly(); } catch (Throwable ignored) { /* ignore */ }
+        }
+    }
+
+    /** 给前端一个「能不能直接跑」的快速判定，避免每次工具调用都去问权限。 */
+    @JavascriptInterface
+    public String executionState() {
+        JSONObject state = new JSONObject();
+        try {
+            boolean shizuku = hasShizukuPermission();
+            state.put("root", rootAvailable);
+            state.put("shizuku", shizuku);
+            state.put("ready", rootAvailable || shizuku);
+        } catch (Throwable ignored) {
+            // ignore
+        }
+        return state.toString();
     }
 
     /** 读取一个文本文件（受 Android 权限限制），供 Agent 的 read_file 工具使用。 */

@@ -15,14 +15,17 @@ import { cn, formatShortDate, groupSessions } from '../lib/utils.js'
 import { useI18n } from '../i18n/I18nContext.jsx'
 import { loadAvatar } from '../lib/avatar.js'
 
-function SessionRow({ session, active, onSelect, onTogglePin, onDelete, selectMode, selected, onToggleSelect, t }) {
+function SessionRow({ session, index = 0, active, onSelect, onTogglePin, onDelete, selectMode, selected, onToggleSelect, t }) {
   const [actionsOpen, setActionsOpen] = useState(false)
   const stop = (event) => {
     event.stopPropagation()
     event.preventDefault()
   }
   return (
-    <div className={cn('session-row-wrap', active && 'is-active', selectMode && 'is-selecting')}>
+    <div
+      className={cn('session-row-wrap', active && 'is-active', selectMode && 'is-selecting')}
+      style={{ '--i': Math.min(index, 14) }}
+    >
       <div
         className="session-row"
         onClick={() => (selectMode ? onToggleSelect(session.id) : onSelect(session.id))}
@@ -292,9 +295,10 @@ export default function Sidebar({
                   </button>
                 </div>
                 <div className="session-list">
-                  {pinned.map((session) => (
+                  {pinned.map((session, index) => (
                     <SessionRow
                       key={session.id}
+                      index={index}
                       session={session}
                       active={session.id === activeId}
                       onSelect={pickSession}
@@ -317,9 +321,10 @@ export default function Sidebar({
                   <span className="section-count">{list.length}</span>
                 </div>
                 <div className="session-list">
-                  {list.map((session) => (
+                  {list.map((session, index) => (
                     <SessionRow
                       key={session.id}
+                      index={(pinned?.length || 0) + index}
                       session={session}
                       active={session.id === activeId}
                       onSelect={pickSession}
