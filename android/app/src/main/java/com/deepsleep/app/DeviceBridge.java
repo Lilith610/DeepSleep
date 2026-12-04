@@ -1,6 +1,7 @@
 package com.deepsleep.app;
 
 import android.content.Intent;
+import android.net.Uri;
 import android.content.pm.PackageManager;
 import android.Manifest;
 import android.content.pm.PackageManager;
@@ -43,9 +44,18 @@ import rikka.shizuku.Shizuku;
  */
 public class DeviceBridge {
     private static final int SHIZUKU_REQUEST_CODE = 4701;
+    /** 单条 shell 命令的硬上限：超过就强杀，别让界面干等。 */
+    private static final long COMMAND_TIMEOUT_MS = 12_000L;
     private final MainActivity activity;
     private final WebView webView;
     private final ExecutorService executor = Executors.newSingleThreadExecutor();
+    /** 联网请求单独一个池：网页/搜索互不排队，也不占 shell 通道。 */
+    private final ExecutorService httpExecutor = Executors.newFixedThreadPool(4);
+    /** 单次网页抓取的字符上限，别把几百 KB 的页面塞进模型上下文。 */
+    private static final int MAX_FETCH_CHARS = 200_000;
+    private static final String FETCH_UA =
+            "Mozilla/5.0 (Linux; Android 13) AppleWebKit/537.36 (KHTML, like Gecko) "
+            + "Chrome/120.0 Mobile Safari/537.36";
     private volatile boolean rootAvailable = false;
     /** 当前正在跑的工具进程，停止按钮用它真把命令掐掉。 */
     private volatile Process activeProcess = null;
@@ -123,13 +133,15 @@ public class DeviceBridge {
 
     /**
      * 用户已在前端确认的执行入口。默认优先 Root，其次 Shizuku。
+     * 读输出必须放在独立线程里：主线程阻塞 read() 会让 waitFor 的超时永远等不到。
      */
     @JavascriptInterface
     public void runCommand(final String command, final boolean preferRoot) {
         if (command == null || command.trim().isEmpty()) return;
         executor.execute(() -> {
-            Process process;
+            long started = System.currentTimeMillis();
             try {
+                Process process;
                 if (preferRoot && rootAvailable) {
                     process = new ProcessBuilder("su", "-c", command).redirectErrorStream(true).start();
                 } else if (hasShizukuPermission()) {
@@ -140,13 +152,26 @@ public class DeviceBridge {
                     emitCommandResult(command, -1, "需要先授权 Root 或 Shizuku");
                     return;
                 }
-                String output = readProcess(process);
-                boolean finished = process.waitFor(30, TimeUnit.SECONDS);
-                if (!finished) {
-                    process.destroy();
-                    output += "\n[命令执行超时]";
+                final Process proc = process;
+                final StringBuilder out = new StringBuilder();
+                Thread reader = new Thread(() -> {
+                    try { out.append(readProcess(proc)); } catch (Throwable ignored) { /* ignore */ }
+                });
+                reader.setDaemon(true);
+                reader.start();
+
+                boolean finished;
+                try {
+                    finished = proc.waitFor(COMMAND_TIMEOUT_MS, TimeUnit.MILLISECONDS);
+                } catch (InterruptedException interrupted) {
+                    finished = false;
                 }
-                emitCommandResult(command, process.exitValue(), output);
+                if (!finished) {
+                    try { proc.destroyForcibly(); } catch (Throwable ignored) { /* ignore */ }
+                    out.append("\n[命令执行超时（").append(COMMAND_TIMEOUT_MS / 1000).append(" 秒），已强制结束]");
+                }
+                reader.join(600);
+                emitCommandResult(command, finished ? proc.exitValue() : -1, out.toString());
             } catch (Throwable error) {
                 emitCommandResult(command, -1, error.getMessage() == null ? "命令执行失败" : error.getMessage());
             }
@@ -427,19 +452,58 @@ public class DeviceBridge {
         runCommand(command, false);
     }
 
-    /** 打开飞书/Shizuku 的本体 App，用户在里面把「授权给」设置好再回来。 */
-    @JavascriptInterface
-    public boolean openShizukuApp() {
+    private static final String[] SHIZUKU_PACKAGES = {
+            "moe.shizuku.privileged.api", "moe.shizuku.manager",
+    };
+
+    /** getPackageInfo 比 getLaunchIntentForPackage 稳，不受没有 LAUNCHER 入口影响。 */
+    private boolean isPackageInstalled(String pkg) {
         try {
-            Intent launch = activity.getPackageManager()
-                    .getLaunchIntentForPackage("moe.shizuku.privileged.api");
-            if (launch == null) return false;
-            launch.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
-            activity.startActivity(launch);
+            activity.getPackageManager().getPackageInfo(pkg, 0);
             return true;
         } catch (Throwable ignored) {
             return false;
         }
+    }
+
+    private boolean isShizukuInstalled() {
+        for (String pkg : SHIZUKU_PACKAGES) {
+            if (isPackageInstalled(pkg)) return true;
+        }
+        return false;
+    }
+
+    /** 打开 Shizuku 的本体 App，用户在里面把「授权给」设置好再回来。 */
+    @JavascriptInterface
+    public boolean openShizukuApp() {
+        for (String pkg : SHIZUKU_PACKAGES) {
+            try {
+                Intent launch = activity.getPackageManager().getLaunchIntentForPackage(pkg);
+                if (launch == null && isPackageInstalled(pkg)) {
+                    // 个别版本没有 LAUNCHER 入口，直接用 ACTION_MAIN 拉起包内主界面。
+                    launch = new Intent(Intent.ACTION_MAIN)
+                            .setClassName(pkg, "moe.shizuku.privileged.ui.MainActivity");
+                }
+                if (launch != null) {
+                    launch.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+                    activity.startActivity(launch);
+                    return true;
+                }
+            } catch (Throwable ignored) {
+                // 换下一个候选包名继续试。
+            }
+        }
+        // 真的没装：别默默返回 false 让人干瞪眼，直接把下载页丢出去。
+        try {
+            Intent web = new Intent(Intent.ACTION_VIEW,
+                    Uri.parse("https://shizuku.rikka.app/download/"));
+            web.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+            activity.startActivity(web);
+            activity.toastOnUi("没有检测到 Shizuku，已经帮你打开下载页");
+        } catch (Throwable ignored) {
+            activity.toastOnUi("没有检测到 Shizuku，请先安装");
+        }
+        return false;
     }
 
     /** Shizuku 是否已安装、是否正在运行、是否已授权。 */
@@ -447,9 +511,7 @@ public class DeviceBridge {
     public String shizukuState() {
         try {
             JSONObject state = new JSONObject();
-            Intent launch = activity.getPackageManager()
-                    .getLaunchIntentForPackage("moe.shizuku.privileged.api");
-            state.put("installed", launch != null);
+            state.put("installed", isShizukuInstalled());
             boolean running = false;
             try {
                 running = Shizuku.pingBinder();
@@ -894,7 +956,7 @@ public class DeviceBridge {
                 cancelRequested = false;
                 boolean finished = false;
                 boolean cancelled = false;
-                long deadline = System.currentTimeMillis() + 25_000L;
+                long deadline = System.currentTimeMillis() + COMMAND_TIMEOUT_MS;
                 while (true) {
                     if (proc.waitFor(120, TimeUnit.MILLISECONDS)) { finished = true; break; }
                     if (cancelRequested) { cancelled = true; break; }
@@ -977,6 +1039,88 @@ public class DeviceBridge {
                         System.currentTimeMillis() - started);
             }
         });
+    }
+
+    /* --------------------------- 联网：抓取 / 搜索 --------------------------- */
+
+    /**
+     * 通用 HTTP GET。WebView 里直接 fetch 跨域会被 CORS 挡死，
+     * 所以「联网检索 / 读网页」统一走原生，结果通过
+     * window.DeepSleepNativeEvent({type:"http-result", id, code, body, error}) 回传。
+     */
+    @JavascriptInterface
+    public void httpFetch(final String requestId, final String url) {
+        final String target = url == null ? "" : url.trim();
+        if (!(target.startsWith("http://") || target.startsWith("https://"))) {
+            emitHttpResult(requestId, -1, "", "只支持 http/https 链接");
+            return;
+        }
+        httpExecutor.execute(() -> {
+            HttpURLConnection connection = null;
+            try {
+                connection = (HttpURLConnection) new URL(target).openConnection();
+                connection.setRequestMethod("GET");
+                connection.setConnectTimeout(12_000);
+                connection.setReadTimeout(20_000);
+                connection.setInstanceFollowRedirects(true);
+                connection.setRequestProperty("User-Agent", FETCH_UA);
+                connection.setRequestProperty("Accept", "text/html,application/json,text/plain,*/*");
+                connection.setRequestProperty("Accept-Language", "zh-CN,zh;q=0.9,en;q=0.8");
+                int code = connection.getResponseCode();
+                InputStream stream = code >= 400 ? connection.getErrorStream() : connection.getInputStream();
+                StringBuilder builder = new StringBuilder();
+                if (stream != null) {
+                    String charset = charsetOf(connection.getContentType());
+                    try (BufferedReader reader = new BufferedReader(
+                            new InputStreamReader(stream, charset))) {
+                        char[] buffer = new char[8192];
+                        int read;
+                        while ((read = reader.read(buffer)) > 0) {
+                            builder.append(buffer, 0, read);
+                            if (builder.length() > MAX_FETCH_CHARS) break;
+                        }
+                    }
+                }
+                String body = builder.length() > MAX_FETCH_CHARS
+                        ? builder.substring(0, MAX_FETCH_CHARS) : builder.toString();
+                emitHttpResult(requestId, code, body, "");
+            } catch (Throwable error) {
+                emitHttpResult(requestId, -1, "",
+                        error.getMessage() == null ? "网络请求失败" : error.getMessage());
+            } finally {
+                if (connection != null) connection.disconnect();
+            }
+        });
+    }
+
+    private String charsetOf(String contentType) {
+        if (contentType != null) {
+            java.util.regex.Matcher matcher =
+                    java.util.regex.Pattern.compile("charset=([\\w-]+)", java.util.regex.Pattern.CASE_INSENSITIVE)
+                            .matcher(contentType);
+            if (matcher.find()) {
+                try {
+                    return matcher.group(1);
+                } catch (Throwable ignored) {
+                    // 落到 UTF-8
+                }
+            }
+        }
+        return "UTF-8";
+    }
+
+    private void emitHttpResult(String requestId, int code, String body, String error) {
+        try {
+            JSONObject payload = new JSONObject();
+            payload.put("type", "http-result");
+            payload.put("id", requestId == null ? "" : requestId);
+            payload.put("code", code);
+            payload.put("body", body == null ? "" : body);
+            payload.put("error", error == null ? "" : error);
+            emit(payload);
+        } catch (Throwable ignored) {
+            // ignore
+        }
     }
 
     private void emitToolResult(String callId, int code, String stdout, String stderr, long elapsedMs) {
@@ -1142,5 +1286,6 @@ public class DeviceBridge {
             // ignore
         }
         executor.shutdownNow();
+        httpExecutor.shutdownNow();
     }
 }

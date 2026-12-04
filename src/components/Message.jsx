@@ -534,11 +534,14 @@ function ThinkingBox({ content, live, label, defaultOpen = false }) {
   const [open, setOpen] = useState(defaultOpen)
   const wasLive = useRef(false)
   const bodyRef = useRef(null)
+  // 只有用户自己贴在底部时，才跟着新内容自动滚；一旦往上翻，就别再抢他的滚动条。
+  const stickRef = useRef(true)
 
   useEffect(() => {
     if (live) {
       wasLive.current = true
       setOpen(true)
+      stickRef.current = true
     }
   }, [live])
 
@@ -546,8 +549,13 @@ function ThinkingBox({ content, live, label, defaultOpen = false }) {
   useEffect(() => {
     if (!live || !open) return
     const node = bodyRef.current
-    if (node) node.scrollTop = node.scrollHeight
+    if (node && stickRef.current) node.scrollTop = node.scrollHeight
   }, [content, live, open])
+
+  const handleScroll = (event) => {
+    const node = event.currentTarget
+    stickRef.current = node.scrollHeight - node.scrollTop - node.clientHeight < 24
+  }
 
   if (!content) return null
 
@@ -564,7 +572,7 @@ function ThinkingBox({ content, live, label, defaultOpen = false }) {
         <ChevronDown size={13} className="chevron" />
       </button>
       {open && (
-        <div ref={bodyRef} className={cn('thinking-content', live && 'is-live')}>
+        <div ref={bodyRef} className={cn('thinking-content', live && 'is-live')} onScroll={handleScroll}>
           {content}
           {live && <span className="thinking-caret" aria-hidden="true" />}
         </div>

@@ -11,7 +11,7 @@ import Splash from './components/Splash.jsx'
 import { buildApiMessages, DEFAULT_MODEL, getModel, MODELS, streamChat, streamChatWithTools, uploadDeepSeekFile } from './lib/api.js'
 import { importArchiveFile, summarizeImport } from './lib/archive.js'
 import { clearStoredSessions, loadApiConfig, loadSessions, saveApiConfig, saveSessions } from './lib/storage.js'
-import { canRunTools, getDeviceSnapshot } from './lib/native.js'
+import { canRunTools, getDeviceSnapshot, openExternalNative } from './lib/native.js'
 import { runAgentLoop } from './lib/agent.js'
 import { parseWorkContent } from './lib/work.js'
 import { saveWorkFiles } from './lib/workspace.js'
@@ -54,6 +54,8 @@ function AppShell() {
   const [sessions, setSessions] = useState([])
   const [activeId, setActiveId] = useState('')
   const [hydrated, setHydrated] = useState(false)
+  const [switching, setSwitching] = useState(false)
+  const switchingTimer = useRef(0)
   const [sidebarOpen, setSidebarOpen] = useState(false)
   const [settingsOpen, setSettingsOpen] = useState(false)
   const [musicOpen, setMusicOpen] = useState(false)
@@ -92,6 +94,21 @@ function AppShell() {
 
   useEffect(() => {
     initGlass()
+  }, [])
+
+  // 聊天里的 http 链接一律用系统浏览器打开，别把 WebView 导航走（那样 App 就"跳走了"）。
+  useEffect(() => {
+    const onClick = (event) => {
+      const anchor = event.target?.closest?.('a[href]')
+      if (!anchor) return
+      const href = anchor.getAttribute('href') || ''
+      if (!/^(https?:|mailto:|tel:)/i.test(href)) return
+      event.preventDefault()
+      const opened = openExternalNative(href)
+      if (!opened && /^https?:/i.test(href)) window.open(href, '_blank')
+    }
+    document.addEventListener('click', onClick, true)
+    return () => document.removeEventListener('click', onClick, true)
   }, [])
 
   useEffect(() => {
@@ -322,9 +339,12 @@ function AppShell() {
     }
 
     const run = async () => {
-      // 工作模式 + 有原生执行能力时，走 Agent 闭环（可调用 shell / 读文件）。
-      if (mode === 'work' && canRunTools()) {
+      // 工作模式（原生可用时带 shell），或用户开了「智能搜索」时走 Agent 闭环，
+      // 这样联网检索才能真正发生，而不是让模型干说"我无法联网"。
+      if ((mode === 'work' && canRunTools()) || smartSearch) {
         const toolSteps = []
+        // 同一轮可能并行跑好几条命令，这里统计在飞的那些，活动条才不会只闪最后一条。
+        const inFlight = new Map()
         let round = 0
         const pushAgentState = (patch) => {
           updateAssistant(working.id, assistantMessage.id, {
@@ -353,14 +373,25 @@ function AppShell() {
               schedule()
             },
             onToolStart: (tool) => {
+              inFlight.set(tool.id, tool.command || tool.name)
+              const running = [...inFlight.values()]
               pushAgentState({
                 agentPhase: 'run',
-                agentAction: tool.command || tool.name,
+                agentAction: running.length > 1
+                  ? `${running.length} 条并行：${running[0]}`
+                  : running[0] || '',
               })
             },
             onStep: (step) => {
+              inFlight.delete(step.id)
               toolSteps.push(step)
-              pushAgentState({ agentPhase: 'thinking', agentAction: '' })
+              const running = [...inFlight.values()]
+              pushAgentState({
+                agentPhase: running.length ? 'run' : 'thinking',
+                agentAction: running.length
+                  ? `${running.length} 条并行：${running[0]}`
+                  : '',
+              })
             },
             requestChat: (chatMessages, options) => streamChatWithTools({
               apiKey: apiConfig.apiKey,
@@ -685,6 +716,26 @@ function AppShell() {
     importInputRef.current?.click()
   }, [])
 
+  /* 切对话：大对话首次渲染会卡一下（几百条消息 + Markdown），
+     先把加载圈放出来，让浏览器先画一帧，再真正切过去。 */
+  const handleSelectSession = useCallback((sessionId) => {
+    if (!sessionId || sessionId === activeId) {
+      setSidebarOpen(false)
+      return
+    }
+    window.clearTimeout(switchingTimer.current)
+    setSwitching(true)
+    setSidebarOpen(false)
+    window.requestAnimationFrame(() => {
+      window.requestAnimationFrame(() => {
+        setActiveId(sessionId)
+        switchingTimer.current = window.setTimeout(() => setSwitching(false), 220)
+      })
+    })
+  }, [activeId])
+
+  useEffect(() => () => window.clearTimeout(switchingTimer.current), [])
+
   const handleImportFile = useCallback(async (file) => {
     if (!file || importingRef.current) return
     importingRef.current = true
@@ -733,7 +784,7 @@ function AppShell() {
         activeId={activeId}
         open={sidebarOpen}
         onClose={() => setSidebarOpen(false)}
-        onSelect={setActiveId}
+        onSelect={handleSelectSession}
         onImport={openFilePicker}
         onOpenSettings={() => setSettingsOpen(true)}
         onTogglePin={handleTogglePin}
@@ -741,7 +792,7 @@ function AppShell() {
         onBulkDelete={handleBulkDelete}
         onBulkPin={handleBulkPin}
         onOpenHit={(sessionId, messageId) => {
-          setActiveId(sessionId)
+          handleSelectSession(sessionId)
           setFocusTarget({ sessionId, messageId, at: Date.now() })
         }}
         apiReady={Boolean(apiConfig.apiKey)}
@@ -757,6 +808,7 @@ function AppShell() {
         onSend={handleSend}
         onStop={handleStop}
         streaming={isStreaming && streamingSessionId === activeId}
+        switching={switching}
         onRegenerate={handleRegenerate}
         onRegenerateAt={handleRegenerateAt}
         onEditMessage={handleEditMessage}
@@ -771,17 +823,21 @@ function AppShell() {
         onModelChange={handleModelChange}
       />
 
-      <SettingsPage
-        open={settingsOpen}
-        onClose={() => setSettingsOpen(false)}
-        apiConfig={apiConfig}
-        onSaveApiConfig={saveConfig}
-        sessions={sessions}
-        onImportFile={handleImportFile}
-        onClearAll={handleClearAll}
-        notify={notify}
-        onOpenMusic={() => setMusicOpen(true)}
-      />
+      {settingsOpen && (
+        <div className="settings-sheet" role="presentation">
+          <SettingsPage
+            open={settingsOpen}
+            onClose={() => setSettingsOpen(false)}
+            apiConfig={apiConfig}
+            onSaveApiConfig={saveConfig}
+            sessions={sessions}
+            onImportFile={handleImportFile}
+            onClearAll={handleClearAll}
+            notify={notify}
+            onOpenMusic={() => setMusicOpen(true)}
+          />
+        </div>
+      )}
       <MusicPage open={musicOpen} onClose={() => setMusicOpen(false)} notify={notify} />
       <ImportOverlay state={importState} />
       <ToastStack toasts={toasts} />

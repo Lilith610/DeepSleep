@@ -1142,3 +1142,22 @@ html[data-theme="light"] .ds-share-icon {
   70% { background: color-mix(in srgb, var(--selected-text) 8%, transparent); }
   100% { background: transparent; }
 }
+
+/* 大对话分页加载：只渲染最近 N 条，往上翻再补 */
+.chat-load-earlier {
+  display: block;
+  margin: 4px auto 14px;
+  padding: 7px 16px;
+  border-radius: 999px;
+  border: 1px solid var(--line, rgba(255, 255, 255, 0.1));
+  background: color-mix(in srgb, var(--surface, #15141c) 82%, transparent);
+  color: var(--text-muted, #8b8b9a);
+  font-size: 12px;
+  cursor: pointer;
+  transition: color 0.18s ease, border-color 0.18s ease;
+}
+
+.chat-load-earlier:active {
+  color: var(--text, #ece9f4);
+  border-color: color-mix(in srgb, var(--accent, #7c6cff) 42%, transparent);
+}

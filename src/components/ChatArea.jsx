@@ -26,6 +26,7 @@ import { getSpeechState, getVoice, getVoiceId, stopSpeech, subscribeSpeech } fro
 import { useI18n } from '../i18n/I18nContext.jsx'
 
 const LONG_PRESS_MS = 520
+const RENDER_STEP = 60
 const MOVE_TOLERANCE = 10
 
 function EmptyState({ onImport, onNewChat, onImportFile }) {
@@ -136,6 +137,7 @@ export default function ChatArea({
   onSend,
   onStop,
   streaming,
+  switching = false,
   onRegenerate,
   onRegenerateAt,
   onEditMessage,
@@ -161,6 +163,18 @@ export default function ChatArea({
   regenerateRef.current = onRegenerate
   const regenerateStable = useCallback((sessionId) => regenerateRef.current?.(sessionId), [])
   const messages = useMemo(() => session?.messages || [], [session?.messages])
+
+  /**
+   * 几百条消息一次性渲染，Markdown 解析 + 代码高亮会把主线程堵死，
+   * 表现就是「点开对话要好一会儿」。只渲染最近 RENDER_STEP 条，往上翻再加载。
+   */
+  const [renderLimit, setRenderLimit] = useState(RENDER_STEP)
+  useEffect(() => { setRenderLimit(RENDER_STEP) }, [session?.id])
+  const hiddenCount = Math.max(0, messages.length - renderLimit)
+  const visibleMessages = useMemo(
+    () => (hiddenCount ? messages.slice(hiddenCount) : messages),
+    [messages, hiddenCount],
+  )
 
   // 搜索命中后跳到对应消息：滚动到位 + 短暂高亮。
   useEffect(() => {
@@ -532,36 +546,57 @@ export default function ChatArea({
           <EmptyState onImport={onImport} onNewChat={onNewChat} onImportFile={onImportFile} />
         ) : (
           <div className={cn('messages-inner', selectionId && 'is-selecting')}>
-            {messages.map((message, index) => (
-              <Message
-                key={message.id}
-                message={message}
-                isLast={index === messages.length - 1}
-                canRegenerate={
-                  message.role === 'assistant'
-                  && index === lastAssistantIndex
-                  && index === messages.length - 1
-                  && !streaming
-                  && index > 0
-                }
-                onRegenerate={regenerateStable}
-                sessionId={session.id}
-                notify={notify}
-                conversationTitle={session?.title || 'DeepSleep 对话'}
-                webSearched={message.role === 'user' && hasWebSearchEvidence(message, messages[index + 1])}
-                editing={editingId === message.id}
-                selecting={selectionId === message.id}
-                onCancelEdit={cancelEdit}
-                onSaveEdit={saveEdit}
-                onStartSelection={enterSelection}
-                onShare={shareMessage}
-                onSwitchVersion={onSwitchVersion}
-              />
-            ))}
+            {hiddenCount > 0 && (
+              <button
+                type="button"
+                className="chat-load-earlier"
+                onClick={() => setRenderLimit((current) => current + RENDER_STEP)}
+              >
+                {t('显示更早的 {n} 条消息', { n: Math.min(RENDER_STEP, hiddenCount) })}
+              </button>
+            )}
+            {visibleMessages.map((message, offset) => {
+              const index = hiddenCount + offset
+              return (
+                <Message
+                  key={message.id}
+                  message={message}
+                  isLast={index === messages.length - 1}
+                  canRegenerate={
+                    message.role === 'assistant'
+                    && index === lastAssistantIndex
+                    && index === messages.length - 1
+                    && !streaming
+                    && index > 0
+                  }
+                  onRegenerate={regenerateStable}
+                  sessionId={session.id}
+                  notify={notify}
+                  conversationTitle={session?.title || 'DeepSleep 对话'}
+                  webSearched={message.role === 'user' && hasWebSearchEvidence(message, messages[index + 1])}
+                  editing={editingId === message.id}
+                  selecting={selectionId === message.id}
+                  onCancelEdit={cancelEdit}
+                  onSaveEdit={saveEdit}
+                  onStartSelection={enterSelection}
+                  onShare={shareMessage}
+                  onSwitchVersion={onSwitchVersion}
+                />
+              )
+            })}
             <div className="messages-end-space" />
           </div>
         )}
       </div>
+
+      {switching && (
+        <div className="chat-switching" role="status" aria-live="polite">
+          <div className="chat-switching-inner">
+            <div className="chat-spinner" aria-hidden="true" />
+            <span>{t('正在加载对话…')}</span>
+          </div>
+        </div>
+      )}
 
       <Composer
         sessionKey={session?.id}

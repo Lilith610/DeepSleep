@@ -236,12 +236,12 @@ function newCallId() {
   return `tool-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`
 }
 
-function waitToolCall(invoke, timeout = 70000) {
+function waitToolCall(invoke, timeout = 20000) {
   return new Promise((resolve) => {
     const id = newCallId()
     const timer = setTimeout(() => {
       pendingToolCalls.delete(id)
-      resolve({ code: -1, stdout: '', stderr: '工具执行超时（70 秒）', elapsed: timeout })
+      resolve({ code: -1, stdout: '', stderr: '工具执行超时（20 秒），命令可能卡住或需要交互输入', elapsed: timeout })
     }, timeout)
     pendingToolCalls.set(id, {
       resolve: (value) => {

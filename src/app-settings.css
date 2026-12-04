@@ -1345,3 +1345,157 @@ html[data-theme="light"] .settings-file-drawer-body pre {
   color: var(--text-muted);
   font-variant-numeric: tabular-nums;
 }
+
+
+/* ---------------------------- 设置：整页（fullscreen page） ---------------------------- */
+/* 从左侧菜单底部的账号点进来就是整页设置页，不再是弹层。 */
+.settings-sheet {
+  position: absolute;
+  inset: 0;
+  z-index: 130;
+  display: block;
+  background: var(--bg, #0b0a10);
+  animation: settings-veil 0.18s ease both;
+}
+
+.settings-sheet .settings-page {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  max-width: none;
+  border-radius: 0;
+  border: 0;
+  box-shadow: none;
+  animation: settings-slide 0.28s cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+@keyframes settings-veil {
+  from { opacity: 0; }
+  to { opacity: 1; }
+}
+
+@keyframes settings-slide {
+  from { opacity: 0; transform: translateX(18px); }
+  to { opacity: 1; transform: translateX(0); }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .settings-sheet,
+  .settings-sheet .settings-page {
+    animation: none;
+  }
+}
+
+/* ---------------------------- 对话切换：加载遮罩 ---------------------------- */
+.chat-switching {
+  position: absolute;
+  inset: 0;
+  z-index: 40;
+  display: grid;
+  place-items: center;
+  gap: 10px;
+  background: color-mix(in srgb, var(--bg, #0b0a10) 72%, transparent);
+  backdrop-filter: blur(3px);
+  -webkit-backdrop-filter: blur(3px);
+  animation: settings-veil 0.16s ease both;
+}
+
+.chat-switching-inner {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 12px;
+  color: var(--text-muted, #8b8b9a);
+  font-size: 12.5px;
+  letter-spacing: 0.02em;
+}
+
+.chat-spinner {
+  width: 30px;
+  height: 30px;
+  border-radius: 50%;
+  border: 2.5px solid color-mix(in srgb, var(--text-muted, #8b8b9a) 28%, transparent);
+  border-top-color: var(--accent, #7c6cff);
+  animation: chat-spin 0.72s linear infinite;
+}
+
+@keyframes chat-spin {
+  to { transform: rotate(360deg); }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .chat-spinner { animation-duration: 1.8s; }
+}
+
+/* 关于页：版本更新 */
+.settings-about-block.is-update .settings-about-block-title { color: var(--accent, #8ab4ff); }
+
+.settings-update-result {
+  margin-top: 8px;
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+}
+
+.settings-update-via {
+  margin-left: 6px;
+  font-size: 10px;
+  color: var(--text-muted);
+}
+
+.settings-update-asset {
+  border: 1px solid var(--line);
+  border-radius: 11px;
+  padding: 8px 10px;
+  background: var(--glass-bg);
+}
+
+.settings-update-asset-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  font-size: 11.5px;
+  color: var(--text-primary);
+  word-break: break-all;
+}
+
+.settings-update-asset-head em {
+  flex: none;
+  font-style: normal;
+  color: var(--text-muted);
+  font-variant-numeric: tabular-nums;
+}
+
+.settings-update-mirrors {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-top: 7px;
+}
+
+.settings-update-mirror {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 5px 9px;
+  border-radius: 999px;
+  border: 1px solid var(--line);
+  background: var(--glass-bg);
+  font-size: 11px;
+  color: var(--text-primary);
+}
+
+.settings-update-mirror em {
+  font-style: normal;
+  font-size: 10px;
+  color: var(--text-muted);
+}
+
+.settings-update-mirror:active { background: var(--glass-hover); }
+
+.settings-update-error {
+  margin-top: 8px;
+  color: var(--danger, #ff7b7b);
+}

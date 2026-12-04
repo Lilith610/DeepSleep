@@ -60,11 +60,11 @@ import {
   requestStorageAccess,
 } from '../lib/native.js'
 import { formatBytes, listWorkspace, readWorkspaceFile, removeWorkspaceFile } from '../lib/workspace.js'
+import { APP_VERSION, RELEASES_URL, checkForUpdate, formatSize } from '../lib/update.js'
 import { cn, formatShortDate } from '../lib/utils.js'
 import '../app-settings.css'
 
 const THEME_ICONS = { dark: Moon, light: Sun, system: Monitor, custom: ImageIcon }
-const APP_VERSION = '1.0.0'
 const DSHA_URL = 'https://github.com/DSH-APP/DSHA'
 
 const WORK_IMAGE_EXT = new Set(['png', 'jpg', 'jpeg', 'gif', 'webp', 'bmp', 'svg', 'avif', 'heic', 'ico'])
@@ -186,6 +186,25 @@ export default function SettingsPage({
     }
   }
 
+  const handleCheckUpdate = async () => {
+    if (updateState.status === 'checking') return
+    setUpdateState({ status: 'checking', info: null, error: '' })
+    try {
+      const info = await checkForUpdate()
+      setUpdateState({ status: 'done', info, error: '' })
+    } catch (error) {
+      setUpdateState({ status: 'error', info: null, error: error.message || 'failed' })
+    }
+  }
+
+  const handleOpenDownload = (url) => {
+    const result = openExternal(url)
+    if (result === 'fail') {
+      try { navigator.clipboard?.writeText(url) } catch { /* ignore */ }
+      notify?.(t('链接已复制，可以粘贴到浏览器下载'), 'info', 3000)
+    }
+  }
+
   const handleJoinGroup = () => openQq(qqGroupUrl(), QQ_GROUP)
   const handleAddFriend = () => openQq(qqFriendUrl(), QQ_DEVELOPER)
 
@@ -206,6 +225,7 @@ export default function SettingsPage({
   const [snapshotError, setSnapshotError] = useState('')
   const [workspace, setWorkspace] = useState({ loading: false, loaded: false, root: '', files: [], error: '' })
   const [preview, setPreview] = useState(null)
+  const [updateState, setUpdateState] = useState({ status: 'idle', info: null, error: '' })
   const nativeReady = hasNativeBridge()
   const importRef = useRef(null)
   const backgroundRef = useRef(null)
@@ -866,6 +886,80 @@ export default function SettingsPage({
           <p className="settings-about-desc">
             {t('本地优先的 DeepSeek 对话迁移与续聊客户端：纯前端实现，数据只保存在本机，支持导入官方 ZIP 导出，内置聊天 / 工作两种模式与音乐播放器。')}
           </p>
+
+          <div className="settings-about-block is-update">
+            <div className="settings-about-block-title">
+              <RefreshCw size={12} />
+              {t('版本更新')}
+            </div>
+            <p>{t('检查 GitHub Releases 的最新版本；国内直连不稳时会自动并发走镜像，谁先回用谁。')}</p>
+            <button
+              type="button"
+              className="settings-about-action"
+              disabled={updateState.status === 'checking'}
+              onClick={handleCheckUpdate}
+            >
+              {updateState.status === 'checking'
+                ? <Loader2 size={13} className="animate-spin" />
+                : <RefreshCw size={13} />}
+              <span>
+                {updateState.status === 'checking'
+                  ? t('正在检查…')
+                  : updateState.status === 'done'
+                    ? t('重新检查')
+                    : t('检查更新')}
+              </span>
+              {updateState.status === 'done' && updateState.info && (
+                <em>{updateState.info.hasUpdate ? `v${updateState.info.latest}` : t('已是最新')}</em>
+              )}
+            </button>
+
+            {updateState.status === 'done' && updateState.info && (
+              <div className="settings-update-result">
+                <p>
+                  {updateState.info.hasUpdate
+                    ? t('发现新版本 v{latest}（当前 v{current}）', { latest: updateState.info.latest, current: updateState.info.current })
+                    : t('已经是最新版本 v{current}', { current: updateState.info.current })}
+                  <span className="settings-update-via">{t('经 {via} 查询', { via: updateState.info.viaLabel })}</span>
+                </p>
+                {updateState.info.hasUpdate && updateState.info.assets.slice(0, 1).map((asset) => (
+                  <div key={asset.name} className="settings-update-asset">
+                    <div className="settings-update-asset-head">
+                      <span>{asset.name}</span>
+                      <em>{formatSize(asset.size)}</em>
+                    </div>
+                    <div className="settings-update-mirrors">
+                      {asset.mirrors.map((mirror) => (
+                        <button
+                          key={mirror.id}
+                          type="button"
+                          className="settings-update-mirror"
+                          onClick={() => handleOpenDownload(mirror.url)}
+                        >
+                          <span>{t('下载')}</span>
+                          <em>{mirror.label}</em>
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+                ))}
+                <button
+                  type="button"
+                  className="settings-about-link is-inline"
+                  onClick={() => handleOpenDownload(updateState.info.pageUrl || RELEASES_URL)}
+                >
+                  {t('打不开？直接去 Releases 页面')}
+                  <ExternalLink size={10} />
+                </button>
+              </div>
+            )}
+
+            {updateState.status === 'error' && (
+              <p className="settings-update-error">
+                {t('所有镜像都没连上，稍后再试，或手动打开 Releases 看看。')}
+              </p>
+            )}
+          </div>
 
           <div className="settings-about-block is-warning">
             <div className="settings-about-block-title">

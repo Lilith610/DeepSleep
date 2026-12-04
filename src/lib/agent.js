@@ -8,11 +8,12 @@
  * - 每次 await 之间都检查 signal，点停止能真的停下来；
  * - 最多 MAX_AGENT_STEPS 轮，防止死循环烧 token。
  */
-import { canRunTools, readFileToolAndroid, runShellTool } from './native.js'
+import { canRunTools, openExternalNative, readFileToolAndroid, runShellTool } from './native.js'
+import { readWebPage, searchWeb } from './web.js'
 
 export const MAX_AGENT_STEPS = 6
 
-export const AGENT_TOOLS = [
+const DEVICE_TOOLS = [
   {
     type: 'function',
     function: {
@@ -47,14 +48,69 @@ export const AGENT_TOOLS = [
   },
 ]
 
+const WEB_TOOLS = [
+  {
+    type: 'function',
+    function: {
+      name: 'web_search',
+      description:
+        '联网搜索。用户问到实时信息、新闻、价格、版本号、你不确定的事实，或明确让你「查一下」时用它。'
+        + '返回标题 + 链接 + 摘要，必要时再用 fetch_url 打开其中一条读正文。'
+        + '可以并行发多条不同角度的查询（例如中英文各一条），不要一轮一条。',
+      parameters: {
+        type: 'object',
+        properties: {
+          query: { type: 'string', description: '搜索词，越短越准' },
+        },
+        required: ['query'],
+      },
+    },
+  },
+  {
+    type: 'function',
+    function: {
+      name: 'fetch_url',
+      description: '打开一个网址并返回正文纯文本（自动去掉脚本/样式/标签，最多约 1.2 万字符）。用于读用户给的链接或搜索结果。',
+      parameters: {
+        type: 'object',
+        properties: {
+          url: { type: 'string', description: '完整 http/https 链接' },
+        },
+        required: ['url'],
+      },
+    },
+  },
+  {
+    type: 'function',
+    function: {
+      name: 'open_url',
+      description: '在手机上用系统浏览器/对应 App 打开一个链接，交给用户自己看。适合「帮我打开这个页面」。',
+      parameters: {
+        type: 'object',
+        properties: {
+          url: { type: 'string', description: '完整链接，也可以是 alipays://、mqq:// 这类 scheme' },
+        },
+        required: ['url'],
+      },
+    },
+  },
+]
+
+/** 当前环境可用的工具：shell/读文件要原生桥，联网工具原生或浏览器都能用。 */
+export function agentTools() {
+  return canRunTools() ? [...DEVICE_TOOLS, ...WEB_TOOLS] : [...WEB_TOOLS]
+}
+
 const SYSTEM_PROMPT = `
-你运行在一个 Android 客户端里，拥有真实的执行能力：run_shell 能在这台手机上跑命令，read_file 能读文件。
+你运行在一个 Android 客户端里，拥有真实的执行能力：run_shell 能在这台手机上跑命令，read_file 能读文件，
+web_search 能联网检索、fetch_url 能读网页正文、open_url 能直接在手机上打开链接。
+你有联网能力：涉及实时信息就查，不要回答"我无法联网"；查到的内容要标注来源链接。
 这些能力已经由用户在系统里长期授权，不需要每次再申请，所以你应当直接干活，不要先解释、不要请求许可、不要反问"要不要我去查"。
 
 工作方式（严格遵守，为了快）：
 1. 用户给了任务，第一条回复就直接调用工具，不要先写一段"我这就去看看"的废话。
 2. 一次回复里可以并行给出多条 tool_calls。互不依赖的信息（可用内存、进程、磁盘、机型…）请在同一轮一次性发完。
-3. 命令要自包含、非交互、带超时思路：用 "cmd | head -n 50" 之类限制输出量；不要写需要用户输入或会一直挂着的命令（如 logcat 无 -d、top 不带 -n 1）。
+3. 命令要自包含、非交互，单条最多跑 12 秒就会被强杀：一律用 "cmd | head -n 50" 之类限制输出量；不要写需要用户输入或会一直挂着的命令（如 logcat 无 -d、top 不带 -n 1、ping 不带 -c）。
 4. 只有在上一轮结果不够、确实缺信息时才继续下一轮；拿到能回答的数据就立刻给结论，不要反复确认同样的事。
 5. 工具返回 exit code 非 0 或 stderr 有内容时，如实说明失败原因，不要声称成功；可换一条更轻的命令重试一次。
 6. 不要做危险操作（删系统文件、格式化、改系统设置、刷机），遇到就说明风险并拒绝。
@@ -87,6 +143,38 @@ async function executeToolCall(toolCall, signal) {
   if (name === 'read_file') {
     if (!args.path) return { code: -1, stdout: '', stderr: '缺少 path 参数', elapsed: 0 }
     return readFileToolAndroid(String(args.path))
+  }
+  if (name === 'web_search') {
+    if (!args.query) return { code: -1, stdout: '', stderr: '缺少 query 参数', elapsed: 0 }
+    const startedAt = Date.now()
+    const result = await searchWeb(String(args.query))
+    return {
+      code: result.ok ? 0 : -1,
+      stdout: result.ok ? JSON.stringify({ query: args.query, results: result.results }, null, 1) : '',
+      stderr: result.ok ? '' : result.error,
+      elapsed: Date.now() - startedAt,
+    }
+  }
+  if (name === 'fetch_url') {
+    if (!args.url) return { code: -1, stdout: '', stderr: '缺少 url 参数', elapsed: 0 }
+    const startedAt = Date.now()
+    const page = await readWebPage(String(args.url))
+    return {
+      code: page.ok ? 0 : -1,
+      stdout: page.ok ? JSON.stringify({ url: page.url, title: page.title, text: page.text }, null, 1) : '',
+      stderr: page.ok ? '' : page.error,
+      elapsed: Date.now() - startedAt,
+    }
+  }
+  if (name === 'open_url') {
+    if (!args.url) return { code: -1, stdout: '', stderr: '缺少 url 参数', elapsed: 0 }
+    const opened = openExternalNative(String(args.url))
+    return {
+      code: opened ? 0 : -1,
+      stdout: opened ? `已在手机上打开：${args.url}` : '',
+      stderr: opened ? '' : '当前环境打不开外部链接（浏览器版）',
+      elapsed: 0,
+    }
   }
   return { code: -1, stdout: '', stderr: `未知工具：${name}`, elapsed: 0 }
 }
@@ -132,7 +220,7 @@ export async function runAgentLoop({
     onRound?.({ round: round + 1, maxSteps })
 
     const result = await requestChat(history, {
-      tools: canRunTools() ? AGENT_TOOLS : undefined,
+      tools: agentTools(),
       signal,
       onReasoning,
       onDelta: onContent,
@@ -150,8 +238,9 @@ export async function runAgentLoop({
       tool_calls: toolCalls,
     })
 
-    for (const toolCall of toolCalls) {
-      if (signal?.aborted) throw abortError()
+    // 同一轮的多条命令并行跑：互不依赖的查询没必要排队，
+    // 串行会让「一次查三样东西」变成三倍时长。
+    const pending = toolCalls.map((toolCall) => {
       const startedAt = Date.now()
       const parsed = parseArgs(toolCall) || {}
       onToolStart?.({
@@ -160,18 +249,23 @@ export async function runAgentLoop({
         args: toolCall.function?.arguments || '',
         command: parsed.command || parsed.path || '',
       })
-      const execResult = await executeToolCall(toolCall, signal)
-      if (signal?.aborted) throw abortError()
-      const step = {
-        id: toolCall.id,
-        name: toolCall.function?.name || '',
-        args: toolCall.function?.arguments || '',
-        command: parsed.command || parsed.path || '',
-        code: execResult.code,
-        stdout: execResult.stdout || '',
-        stderr: execResult.stderr || '',
-        elapsed: execResult.elapsed || (Date.now() - startedAt),
-      }
+      return executeToolCall(toolCall, signal).then((execResult) => {
+        const step = {
+          id: toolCall.id,
+          name: toolCall.function?.name || '',
+          args: toolCall.function?.arguments || '',
+          command: parsed.command || parsed.path || '',
+          code: execResult.code,
+          stdout: execResult.stdout || '',
+          stderr: execResult.stderr || '',
+          elapsed: execResult.elapsed || (Date.now() - startedAt),
+        }
+        return { toolCall, step, execResult }
+      })
+    })
+    const settled = await Promise.all(pending)
+    if (signal?.aborted) throw abortError()
+    for (const { toolCall, step, execResult } of settled) {
       steps.push(step)
       onStep?.(step)
       history.push(toToolMessage(toolCall, execResult))
