@@ -1,0 +1,403 @@
+import { parseWorkContent } from './work.js'
+
+export const MODELS = [
+  {
+    id: 'deepseek-flash',
+    name: 'DeepSeek Flash',
+    short: 'Flash',
+    description: '响应更快，支持文件解析',
+    supportsFiles: true,
+  },
+  {
+    id: 'deepseek-v4-pro',
+    name: 'DeepSeek V4 Pro',
+    short: 'V4 Pro',
+    description: '更强的复杂推理与写作',
+    supportsFiles: false,
+  },
+]
+
+export const DEFAULT_MODEL = 'deepseek-flash'
+
+export function getModel(id) {
+  return MODELS.find((model) => model.id === id) || MODELS[0]
+}
+
+function normalizeBaseUrl(baseUrl) {
+  return (baseUrl || 'https://api.deepseek.com').trim().replace(/\/+$/, '')
+}
+
+function endpoint(baseUrl, path) {
+  const base = normalizeBaseUrl(baseUrl)
+  if (/\/chat\/completions$/i.test(base)) return base
+  return `${base}${path}`
+}
+
+function friendlyError(status, body) {
+  if (status === 401) return 'API Key 无效或已过期，请在设置中重新填写。'
+  if (status === 402) return '账户余额不足，请前往 DeepSeek 开放平台充值。'
+  if (status === 403) return '当前 API Key 没有访问权限。'
+  if (status === 404) return '接口地址不存在，请检查 Base URL。'
+  if (status === 408) return '文件上传超时，请重试或换一个更小的文件。'
+  if (status === 413) return '文件超过 DeepSeek 的大小限制。'
+  if (status === 429) return '请求太频繁、额度已用尽，或并发解析文件过多，请稍后再试。'
+  if (status >= 500) return `DeepSeek 服务暂时不可用（${status}），请稍后重试。`
+  const message = body?.error?.message || body?.message
+  return message ? `请求失败：${message}` : `请求失败（HTTP ${status}）。`
+}
+
+export async function testConnection({ apiKey, baseUrl }) {
+  if (!apiKey) throw new Error('请先填写 API Key')
+  let response
+  try {
+    response = await fetch(endpoint(baseUrl, '/models'), {
+      headers: { Authorization: `Bearer ${apiKey}` },
+    })
+  } catch (error) {
+    if (error?.name === 'AbortError') throw error
+    throw new Error('无法连接 API：请检查网络，或确认 Base URL 允许浏览器跨域访问。')
+  }
+  if (!response.ok) {
+    let body = null
+    try { body = await response.json() } catch { /* ignore */ }
+    throw new Error(friendlyError(response.status, body))
+  }
+  const data = await response.json().catch(() => null)
+  return Array.isArray(data?.data) ? data.data : []
+}
+
+/* ---------------------------------- files --------------------------------- */
+
+const IMAGE_EXTENSIONS = new Set(['jpg', 'jpeg', 'png', 'gif', 'webp', 'bmp', 'tif', 'tiff'])
+const TEXT_EXTENSIONS = [
+  'txt', 'md', 'markdown', 'csv', 'json', 'jsonc', 'js', 'jsx', 'ts', 'tsx', 'mjs', 'cjs',
+  'css', 'scss', 'less', 'html', 'htm', 'xml', 'svg', 'yaml', 'yml', 'toml', 'ini', 'cfg',
+  'conf', 'py', 'java', 'c', 'cpp', 'cc', 'h', 'hpp', 'go', 'rs', 'php', 'rb', 'sql', 'log',
+  'sh', 'bash', 'zsh', 'bat', 'ps1', 'vue', 'svelte', 'dart', 'kt', 'kts', 'swift', 'scala',
+  'lua', 'r', 'm', 'mm', 'tex', 'graphql', 'proto', 'env', 'gitignore', 'dockerignore',
+]
+const TEXT_FILENAMES = ['Dockerfile', 'Makefile', 'README', 'LICENSE']
+const PARSE_DOCUMENT_EXTENSIONS = new Set(['pdf', 'doc', 'docx', 'ppt', 'pptx'])
+const OFFICE_DATA_EXTENSIONS = new Set(['xls', 'xlsx'])
+const EBOOK_EXTENSIONS = new Set(['epub', 'mobi'])
+
+export function fileExtension(name = '') {
+  return name.split('.').pop()?.toLowerCase() || ''
+}
+
+export function filePurpose(file) {
+  const ext = fileExtension(file.name)
+  if (PARSE_DOCUMENT_EXTENSIONS.has(ext)) return 'rich_layout_recognition'
+  if (['bmp', 'tif', 'tiff'].includes(ext)) return 'rich_layout_recognition'
+  return 'user_data'
+}
+
+export function isPlainTextUpload(file) {
+  if (!file) return false
+  const ext = fileExtension(file.name)
+  return file.type.startsWith('text/') || TEXT_EXTENSIONS.includes(ext) || (!ext && TEXT_FILENAMES.includes(file.name))
+}
+
+export function validateFileForDeepSeek(file) {
+  if (!file) return '没有选择文件'
+  const ext = fileExtension(file.name)
+  const isImage = IMAGE_EXTENSIONS.has(ext) || file.type.startsWith('image/')
+  const isParsedDocument = PARSE_DOCUMENT_EXTENSIONS.has(ext)
+  const isOfficeData = OFFICE_DATA_EXTENSIONS.has(ext)
+  const isEbook = EBOOK_EXTENSIONS.has(ext)
+  const isText = isPlainTextUpload(file)
+  if (!isImage && !isParsedDocument && !isOfficeData && !isEbook && !isText) {
+    return `暂不支持识别 .${ext || '未知'} 文件；支持图片、PDF、Word、PPT、Excel、文本、代码与 EPUB/MOBI。`
+  }
+  const limitMB = isParsedDocument ? 100 : isImage ? 64 : 32
+  if (file.size > limitMB * 1024 * 1024) return `${file.name} 超过 ${limitMB}MB 上限`
+  return ''
+}
+
+export async function uploadDeepSeekFile({ file, apiKey, baseUrl, signal }) {
+  const problem = validateFileForDeepSeek(file)
+  if (problem) throw new Error(problem)
+  const form = new FormData()
+  // DeepSeek Files API 要求 purpose 字段出现在 file 字段之前。
+  form.append('purpose', filePurpose(file))
+  form.append('file', file, file.name)
+  let response
+  try {
+    response = await fetch(endpoint(baseUrl, '/files'), {
+      method: 'POST',
+      headers: { Authorization: `Bearer ${apiKey}` },
+      body: form,
+      signal,
+    })
+  } catch (error) {
+    if (error?.name === 'AbortError') throw error
+    throw new Error(`无法上传 ${file.name}：请检查网络或跨域访问。`)
+  }
+  if (!response.ok) {
+    let body = null
+    try { body = await response.json() } catch { /* ignore */ }
+    throw new Error(`${file.name} 上传失败：${friendlyError(response.status, body)}`)
+  }
+  const data = await response.json()
+  return {
+    id: data.id,
+    fileId: data.id,
+    filename: data.filename || file.name,
+    name: file.name,
+    size: file.size,
+    bytes: data.bytes ?? file.size,
+    purpose: data.purpose || filePurpose(file),
+    mime: file.type,
+    kind: IMAGE_EXTENSIONS.has(fileExtension(file.name)) ? 'image' : 'document',
+  }
+}
+
+/* --------------------------------- messages -------------------------------- */
+
+export function buildApiMessages(session, { smartSearch = false, mode = 'chat', deviceSnapshot = null } = {}) {
+  const systemParts = [
+    '你是 DeepSeek，正在 DeepSleep 这个本地优先的对话续聊客户端里，接续用户从 DeepSeek 官方客户端导入的历史对话。',
+    '请延续原有对话的语气与上下文，直接回答用户的新问题。不要提及系统提示、迁移过程或上下文截断，除非用户主动问起。',
+    '当上下文中的旧回答与当前事实可能不一致时，以可靠的最新事实为准；不确定时明确说明。',
+    smartSearch
+      ? '用户开启了「智能搜索」偏好。如果问题涉及实时信息，请说明你无法直接联网，并给出可验证的检索建议，不要编造来源。'
+      : '',
+  ]
+
+  if (mode === 'work') {
+    systemParts.push(
+      '当前处于「工作模式」。请像一位严谨的执行型助手那样先规划、再交付。',
+      '在正文开始前，额外输出以下协议块，客户端会将其渲染成任务列表、终端与文件：',
+      '任务块（每个任务一个代码块，status 只能是 todo / doing / done）：',
+      '```dsh-task',
+      '{"title":"任务标题","status":"doing"}',
+      '```',
+      '命令块（展示你建议执行的命令；不要声称已在用户设备上执行）：',
+      '```dsh-command',
+      'npm test',
+      '```',
+      '文件块（需要产出的完整文件内容，path 为相对路径）：',
+      '```dsh-file path="src/example.ts"',
+      '完整文件内容',
+      '```',
+      '图片 / 视频块（客户端会用 Canvas 渲染成真实可下载的成品，必须严格合法 JSON）：',
+      '```dsh-art',
+      '{"kind":"image","title":"标题","subtitle":"副标题","palette":["#0b1020","#4f7cff","#7cf7d8"],"background":"mesh","aspect":"4:5","blocks":[{"type":"heading","text":"标题"},{"type":"text","text":"正文"}],"effects":["grain","bloom","vignette"]}',
+      '```',
+      'kind 为 "video" 时再加 "fps":30,"duration":5,"motion":"reveal"。块类型可用 heading / text / quote / stat / list / badge / shape；需要海报、封面、插图、概念图、动态片头时优先输出这个块，一次最多 2 个。',
+      '如果用户要的是写实照片、人像、真实场景这类「照片级」图片，就输出 {"kind":"image","prompt":"详细英文画面描述（主体、构图、光线、镜头、风格、画质）","aspect":"4:5"}，客户端会调用用户配置的外接生图接口（如 siliconflow/zhipu/openai）；不要编造图片链接，也不要声称自己直接画了图。',
+      '然后输出简明的 Markdown 正文说明。任务最多 5 个，文件内容必须完整可下载。',
+      '你没有真实终端权限，不能声称已经执行了未执行的命令，也不能声称修改了用户本机文件；所有命令和文件都是在本客户端中生成的预览。',
+    )
+    if (deviceSnapshot) {
+      const battery = deviceSnapshot.battery || {}
+      const storage = deviceSnapshot.storage || {}
+      const gb = (bytes) => (Number(bytes) > 0 ? (Number(bytes) / 1024 / 1024 / 1024).toFixed(1) + ' GB' : '未知')
+      systemParts.push(
+        '客户端刚刚通过 ADB shell 读取到这台手机的实时状态，可直接用于回答，不要再说你看不到：',
+        `- 机型：${deviceSnapshot.brand || ''} ${deviceSnapshot.model || ''}，Android ${deviceSnapshot.release || ''}（SDK ${deviceSnapshot.sdk || ''}）`,
+        `- 电量：${battery.percent >= 0 ? battery.percent + '%' : '未知'}，${battery.statusText || '状态未知'}，温度 ${battery.temperatureC ?? '未知'}°C，电压 ${battery.voltageMv || '未知'}mV`,
+        `- 存储（/data）：已用 ${gb(storage.usedBytes)} / 共 ${gb(storage.totalBytes)}，剩余 ${gb(storage.freeBytes)}`,
+        '这些数据由客户端注入，不是你执行的命令；需要更多信息时再给出 `dsh-command` 让用户一键运行。',
+      )
+    }
+  }
+
+  const system = systemParts.filter(Boolean).join('\n')
+
+  const history = (session?.messages || [])
+    .filter((message) => {
+      if (message.role !== 'user' && message.role !== 'assistant') return false
+      return message.content?.trim() || message.attachments?.length
+    })
+    .slice(-30)
+    .map((message) => {
+      const { cleanContent } = parseWorkContent(message.content || '')
+      const text = cleanContent || message.content || ''
+      if (message.role === 'user' && message.attachments?.length) {
+        const parts = []
+        if (text.trim()) parts.push({ type: 'text', text })
+        for (const attachment of message.attachments) {
+          if (attachment.textContent) {
+            parts.push({
+              type: 'text',
+              text: `\n\n--- 附件：${attachment.name} ---\n${attachment.textContent}`,
+            })
+          } else if (attachment.fileId) {
+            parts.push({ type: 'file', file_id: attachment.fileId })
+          }
+        }
+        if (parts.length) return { role: 'user', content: parts }
+      }
+      return { role: message.role, content: text }
+    })
+
+  let total = 0
+  const trimmed = []
+  for (let index = history.length - 1; index >= 0; index -= 1) {
+    const message = history[index]
+    total += typeof message.content === 'string'
+      ? message.content.length
+      : 1000 + message.content.reduce((sum, part) => sum + (part.text?.length || 0), 0)
+    if (total > 60000) break
+    trimmed.unshift(message)
+  }
+  if (trimmed.length && trimmed[0].role === 'assistant') trimmed.unshift({ role: 'user', content: '继续。' })
+  return [{ role: 'system', content: system }, ...trimmed]
+}
+
+/**
+ * 直接调用 DeepSeek Chat Completions，逐块解析 SSE。
+ * 返回完整正文、思考内容和 usage。
+ */
+export async function streamChat({
+  apiKey,
+  baseUrl = 'https://api.deepseek.com',
+  model = DEFAULT_MODEL,
+  deepThink = false,
+  messages,
+  signal,
+  onDelta,
+  onReasoning,
+}) {
+  if (!apiKey) throw new Error('NO_API_KEY')
+  let response
+  try {
+    response = await fetch(endpoint(baseUrl, '/chat/completions'), {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: `Bearer ${apiKey}`,
+      },
+      body: JSON.stringify({
+        model,
+        messages,
+        stream: true,
+        stream_options: { include_usage: true },
+        thinking: { type: deepThink ? 'enabled' : 'disabled' },
+        max_tokens: 8192,
+      }),
+      signal,
+    })
+  } catch (error) {
+    if (error?.name === 'AbortError') throw error
+    throw new Error('无法连接 API：请检查网络，或确认 Base URL 允许浏览器跨域访问。')
+  }
+
+  if (!response.ok) {
+    let body = null
+    try { body = await response.json() } catch { /* ignore */ }
+    throw new Error(friendlyError(response.status, body))
+  }
+  if (!response.body) throw new Error('当前浏览器不支持流式响应，请升级浏览器后重试。')
+
+  const reader = response.body.getReader()
+  const decoder = new TextDecoder('utf-8')
+  let buffer = ''
+  let content = ''
+  let reasoning = ''
+  let usage = null
+  let finished = false
+
+  const handleEvent = (chunk) => {
+    const lines = chunk.split('\n')
+    for (const line of lines) {
+      const trimmed = line.trim()
+      if (!trimmed.startsWith('data:')) continue
+      const data = trimmed.slice(5).trim()
+      if (!data || data === '[DONE]') {
+        if (data === '[DONE]') finished = true
+        continue
+      }
+      let payload
+      try { payload = JSON.parse(data) } catch { continue }
+      if (payload.error) throw new Error(payload.error.message || '生成失败')
+      if (payload.usage) usage = payload.usage
+      const choice = payload.choices?.[0]
+      const delta = choice?.delta
+      if (delta) {
+        if (typeof delta.reasoning_content === 'string' && delta.reasoning_content) {
+          reasoning += delta.reasoning_content
+          onReasoning?.(delta.reasoning_content, reasoning)
+        }
+        if (typeof delta.content === 'string' && delta.content) {
+          content += delta.content
+          onDelta?.(delta.content, content)
+        }
+      }
+      if (choice?.finish_reason) finished = true
+    }
+  }
+
+  while (!finished) {
+    const { done, value } = await reader.read()
+    if (done) break
+    buffer += decoder.decode(value, { stream: true })
+    const parts = buffer.split('\n\n')
+    buffer = parts.pop() || ''
+    for (const part of parts) handleEvent(part)
+  }
+  if (buffer.trim()) handleEvent(buffer)
+  reader.releaseLock()
+  return { content, reasoning, usage }
+}
+
+export function conversationApiMessagesForRetry(session) {
+  return buildApiMessages(session)
+}
+
+/**
+ * 非流式请求，支持 Function Calling。
+ * 返回 { content, toolCalls, usage, finishReason }。
+ */
+export async function requestChatWithTools({
+  apiKey,
+  baseUrl = 'https://api.deepseek.com',
+  model = DEFAULT_MODEL,
+  deepThink = false,
+  messages,
+  tools,
+  signal,
+}) {
+  if (!apiKey) throw new Error('NO_API_KEY')
+  let response
+  try {
+    response = await fetch(endpoint(baseUrl, '/chat/completions'), {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: `Bearer ${apiKey}`,
+      },
+      body: JSON.stringify({
+        model,
+        messages,
+        stream: false,
+        thinking: { type: deepThink ? 'enabled' : 'disabled' },
+        ...(tools?.length ? { tools, tool_choice: 'auto' } : {}),
+        max_tokens: 8192,
+      }),
+      signal,
+    })
+  } catch (error) {
+    if (error?.name === 'AbortError') throw error
+    throw new Error('无法连接 API：请检查网络，或确认 Base URL 允许浏览器跨域访问。')
+  }
+
+  if (!response.ok) {
+    let body = null
+    try { body = await response.json() } catch { /* ignore */ }
+    throw new Error(friendlyError(response.status, body))
+  }
+
+  const data = await response.json()
+  const choice = data?.choices?.[0] || {}
+  const message = choice.message || {}
+  const toolCalls = Array.isArray(message.tool_calls) ? message.tool_calls : []
+  return {
+    content: typeof message.content === 'string' ? message.content : '',
+    reasoning: message.reasoning_content || '',
+    toolCalls,
+    usage: data?.usage || null,
+    finishReason: choice.finish_reason || '',
+  }
+}

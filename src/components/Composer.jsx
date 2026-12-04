@@ -1,0 +1,459 @@
+import React, { useEffect, useRef, useState } from 'react'
+import {
+  ArrowUp,
+  Atom,
+  Check,
+  Command,
+  FileArchive,
+  FileText,
+  Image as ImageIcon,
+  Loader2,
+  Mic,
+  PlusCircle,
+  Sparkles,
+  Square,
+  UploadCloud,
+  X,
+} from 'lucide-react'
+import GlowGlass from './GlowGlass.jsx'
+import TokenIcon from './TokenIcon.jsx'
+import { useClickOutside } from '../lib/hooks.js'
+import { onNativeEvent } from '../lib/native.js'
+import { cn } from '../lib/utils.js'
+import { fileExtension, isPlainTextUpload, validateFileForDeepSeek } from '../lib/api.js'
+import { useI18n } from '../i18n/I18nContext.jsx'
+import '../app-composer.css'
+
+const COMMANDS = [
+  { id: 'summary', label: '总结对话', hint: '提炼上下文与结论', promptKey: 'prompt.summary', prompt: '请总结我们之前对话的核心内容、已达成的结论，以及仍然待解决的问题。' },
+  { id: 'code', label: '代码审查', hint: '检查问题并给出补丁', promptKey: 'prompt.code', prompt: '请审查下面这段代码或当前上下文中的实现，指出性能、可维护性和边界条件问题，并给出可直接使用的修改方案。\n\n' },
+  { id: 'polish', label: '润色文字', hint: '更准确、更简洁', promptKey: 'prompt.polish', prompt: '请润色下面的文字，保持原意，让表达更准确、简洁、自然。直接给出修改后的版本。\n\n' },
+  { id: 'translate', label: '翻译', hint: '中英互译', promptKey: 'prompt.translate', prompt: '请将下面的内容翻译成地道的英文；如果原文是英文，则翻译成中文。保留格式与代码。\n\n' },
+  { id: 'plan', label: '拆解任务', hint: '生成执行计划', promptKey: 'prompt.plan', prompt: '请把下面的目标拆解成可执行的任务清单，标注依赖关系和验收标准，并给出第一步的具体操作。\n\n' },
+]
+
+function formatTokens(value) {
+  const number = Number(value) || 0
+  if (number >= 1000000) return `${(number / 1000000).toFixed(1)}m`
+  if (number >= 1000) return `${(number / 1000).toFixed(number >= 10000 ? 0 : 1)}k`
+  return String(number)
+}
+
+function formatSize(bytes) {
+  if (!bytes) return ''
+  if (bytes >= 1024 * 1024) return `${(bytes / 1024 / 1024).toFixed(1)}MB`
+  return `${Math.max(1, Math.round(bytes / 1024))}KB`
+}
+
+export default function Composer({
+  sessionKey,
+  onSend,
+  onStop,
+  streaming,
+  onImport,
+  notify,
+  mode = 'chat',
+  model = 'deepseek-flash',
+  onModelChange,
+  tokenTotals,
+}) {
+  const { t } = useI18n()
+  const [draft, setDraft] = useState('')
+  const [deepThink, setDeepThink] = useState(false)
+  const [smartSearch, setSmartSearch] = useState(false)
+  const [attachOpen, setAttachOpen] = useState(false)
+  const [listening, setListening] = useState(false)
+  const [attachments, setAttachments] = useState([])
+  const [submitting, setSubmitting] = useState(false)
+  const [focused, setFocused] = useState(false)
+  const textareaRef = useRef(null)
+  const fileRef = useRef(null)
+  const recognitionRef = useRef(null)
+  const nativeDraftRef = useRef('')
+  const rootRef = useClickOutside(() => setAttachOpen(false))
+  const previousSession = useRef(sessionKey)
+
+  const slashOpen = draft.startsWith('/') && !draft.includes('\n')
+  const slashQuery = slashOpen ? draft.slice(1).trim().toLowerCase() : ''
+  const commands = slashOpen
+    ? COMMANDS.filter((command) => !slashQuery || command.label.toLowerCase().includes(slashQuery) || command.id.includes(slashQuery))
+    : []
+
+  useEffect(() => {
+    if (previousSession.current !== sessionKey) {
+      previousSession.current = sessionKey
+      setDraft('')
+      setAttachOpen(false)
+      setAttachments([])
+    }
+  }, [sessionKey])
+
+  useEffect(() => {
+    const el = textareaRef.current
+    if (!el) return
+    el.style.height = 'auto'
+    el.style.height = `${Math.min(el.scrollHeight, 124)}px`
+  }, [draft])
+
+  useEffect(() => {
+    return () => {
+      try { recognitionRef.current?.stop() } catch { /* ignore */ }
+    }
+  }, [])
+
+  const addFiles = (fileList) => {
+    const incoming = Array.from(fileList || [])
+    if (!incoming.length) return
+    const errors = []
+    const accepted = []
+    for (const file of incoming) {
+      const problem = validateFileForDeepSeek(file)
+      if (problem) {
+        errors.push(problem)
+        continue
+      }
+      const localText = isPlainTextUpload(file) && file.size <= 2 * 1024 * 1024
+      accepted.push({
+        id: `${file.name}-${file.size}-${Math.random().toString(36).slice(2, 7)}`,
+        file,
+        name: file.name,
+        size: file.size,
+        type: file.type,
+        ext: fileExtension(file.name),
+        isText: localText,
+        textPromise: localText ? file.text().catch(() => '') : null,
+        textContent: undefined,
+      })
+    }
+    if (accepted.length) {
+      setAttachments((current) => [...current, ...accepted].slice(0, 5))
+      if (model !== 'deepseek-flash') {
+        onModelChange?.('deepseek-flash')
+        notify?.('文件解析需要使用 DeepSeek Flash，已自动切换', 'info')
+      }
+    }
+    if (errors.length) notify?.(errors[0], 'error', 4200)
+    if (incoming.length + attachments.length > 5) notify?.('每次最多附加 5 个文件', 'info')
+  }
+
+  const removeAttachment = (id) => {
+    setAttachments((current) => current.filter((item) => item.id !== id))
+  }
+
+  const submit = async () => {
+    const text = draft.trim()
+    if ((!text && !attachments.length) || streaming || submitting) return
+    setSubmitting(true)
+    try {
+      const prepared = await Promise.all(attachments.map(async (item) => {
+        let content = item.textContent
+        if (item.isText && content === undefined) {
+          try {
+            content = item.textPromise ? await item.textPromise : await item.file.text()
+          } catch {
+            content = ''
+          }
+          if (content.length > 120000) content = `${content.slice(0, 120000)}\n\n[文件内容已截断]`
+        }
+        return { ...item, textContent: content }
+      }))
+      const accepted = await onSend(text, {
+        deepThink,
+        smartSearch,
+        attachments: prepared,
+      })
+      if (accepted) {
+        setDraft('')
+        setAttachments([])
+        requestAnimationFrame(() => textareaRef.current?.focus())
+      }
+    } finally {
+      setSubmitting(false)
+    }
+  }
+
+  const handleKeyDown = (event) => {
+    if (event.key === 'Enter' && !event.shiftKey) {
+      if (event.nativeEvent?.isComposing) return
+      if (slashOpen && commands.length) {
+        event.preventDefault()
+        setDraft(commands[0].prompt)
+        return
+      }
+      event.preventDefault()
+      submit()
+    }
+  }
+
+  const toggleMic = () => {
+    if (listening) {
+      try { recognitionRef.current?.stop() } catch { /* ignore */ }
+      stopVoiceInput()
+      setListening(false)
+      return
+    }
+    // Android 安装版：WebView 没有 Web Speech API，走系统 SpeechRecognizer。
+    if (hasNativeBridge() && startVoiceInput()) {
+      nativeDraftRef.current = ''
+      setListening(true)
+      return
+    }
+    const Recognition = window.SpeechRecognition || window.webkitSpeechRecognition
+    if (!Recognition) {
+      notify?.('当前浏览器不支持语音输入，可以改用键盘输入', 'info')
+      return
+    }
+    try {
+      const recognition = new Recognition()
+      recognition.lang = 'zh-CN'
+      recognition.continuous = false
+      recognition.interimResults = true
+      recognition.onresult = (event) => {
+        let text = ''
+        for (let i = 0; i < event.results.length; i += 1) text += event.results[i][0].transcript
+        setDraft((current) => (current ? `${current}${text}` : text))
+      }
+      recognition.onerror = () => {
+        setListening(false)
+        notify?.('语音识别没有获得授权，或当前环境不可用', 'error')
+      }
+      recognition.onend = () => setListening(false)
+      recognition.start()
+      recognitionRef.current = recognition
+      setListening(true)
+    } catch {
+      notify?.('无法启动语音识别', 'error')
+    }
+  }
+
+  useEffect(() => onNativeEvent((payload) => {
+    if (!payload?.type?.startsWith('voice-')) return
+    if (payload.type === 'voice-partial' || payload.type === 'voice-result') {
+      const text = payload.text || ''
+      if (text) {
+        const merged = nativeDraftRef.current ? `${nativeDraftRef.current}${text}` : text
+        nativeDraftRef.current = merged
+        setDraft(merged)
+      }
+      if (payload.type === 'voice-result') setListening(false)
+      return
+    }
+    if (payload.type === 'voice-error') {
+      setListening(false)
+      const reason = payload.text || ''
+      if (reason === 'permission') notify?.('麦克风权限被拒绝了，请到系统设置里允许 DeepSleep 录音', 'error', 4200)
+      else if (reason === 'unavailable') notify?.('这台设备没有可用的语音识别服务，可以先安装「Google 语音服务」或系统语音助手', 'error', 4200)
+      else notify?.(`语音识别失败（${reason}），请重试`, 'error')
+    }
+  }), [notify])
+
+  const openFilePicker = () => {
+    setAttachOpen(false)
+    fileRef.current?.click()
+  }
+
+  const chooseModel = (next) => {
+    if (next === 'deepseek-v4-pro' && attachments.length) {
+      notify?.('已附加文件，文件解析需要使用 Flash', 'info')
+      return
+    }
+    onModelChange?.(next)
+  }
+
+  return (
+    <div className={cn('composer-dock', focused && 'is-focused')} ref={rootRef}>
+      <div className="composer-max">
+        {attachOpen && (
+          <div className="popover attach-popover">
+            <button type="button" className="menu-item" onClick={openFilePicker}>
+              <UploadCloud size={14} strokeWidth={1.5} />{t('上传文件')}
+            </button>
+            <button type="button" className="menu-item" onClick={() => { setAttachOpen(false); onImport?.() }}>
+              <FileArchive size={14} strokeWidth={1.5} />{t('导入对话 ZIP')}
+            </button>
+            <button
+              type="button"
+              className="menu-item"
+              onClick={() => {
+                setAttachOpen(false)
+                setDraft((current) => (current ? current : '/'))
+                requestAnimationFrame(() => textareaRef.current?.focus())
+              }}
+            >
+              <Command size={14} strokeWidth={1.5} />{t('指令')}
+            </button>
+            <div className="menu-separator" />
+            <button
+              type="button"
+              className={cn('menu-item', smartSearch && 'is-active')}
+              onClick={() => setSmartSearch((value) => !value)}
+            >
+              {smartSearch ? <Check size={14} /> : <Sparkles size={14} strokeWidth={1.5} />}
+              {t('智能搜索偏好')}
+              {smartSearch && <span className="ml-auto text-[9px] text-[var(--selected-text)]">{t('已开启')}</span>}
+            </button>
+          </div>
+        )}
+
+        {slashOpen && (
+          <div className="popover slash-menu">
+            <div className="menu-label">{t('指令')}</div>
+            {commands.length ? commands.map((command) => (
+              <button
+                type="button"
+                key={command.id}
+                className="slash-item"
+                onClick={() => {
+                  setDraft(t(command.promptKey || command.prompt))
+                  requestAnimationFrame(() => textareaRef.current?.focus())
+                }}
+              >
+                <span className="slash-command">/{command.id}</span>
+                <span className="slash-label">{t(command.label)}</span>
+                <span className="slash-hint">{t(command.hint)}</span>
+              </button>
+            )) : (
+              <div className="px-3 py-2 text-[10.5px] text-[var(--text-muted)]">{t('没有匹配的指令')}</div>
+            )}
+          </div>
+        )}
+
+        <GlowGlass className={cn('composer-glow', focused && 'is-focused')} strong>
+          <div className="composer-liquid" aria-hidden="true">
+            <span className="composer-liquid-refract" />
+            <span className="composer-liquid-sheen" />
+          </div>
+          <div className="composer-inner">
+            {attachments.length > 0 && (
+              <div className="composer-attachments">
+                {attachments.map((item) => (
+                  <div className="attachment-chip" key={item.id}>
+                    <span className="attachment-icon">
+                      {item.type.startsWith('image/') ? <ImageIcon size={13} /> : <FileText size={13} />}
+                    </span>
+                    <span className="min-w-0">
+                      <span className="attachment-name">{item.name}</span>
+                      <span className="attachment-size">{formatSize(item.size)}</span>
+                    </span>
+                    <button type="button" onClick={() => removeAttachment(item.id)} aria-label={`移除 ${item.name}`}>
+                      <X size={11} />
+                    </button>
+                  </div>
+                ))}
+              </div>
+            )}
+
+            <textarea
+              ref={textareaRef}
+              className="composer-textarea"
+              value={draft}
+              rows={1}
+              onChange={(event) => setDraft(event.target.value)}
+              onKeyDown={handleKeyDown}
+              onFocus={() => setFocused(true)}
+              onBlur={() => setFocused(false)}
+              placeholder={mode === 'work' ? t('描述任务，生成计划与文件') : t('发消息或按住说话')}
+              aria-label="输入消息"
+            />
+
+            <div className="composer-footer">
+              <div className="composer-tools">
+                <div className={cn('model-seg', attachments.length > 0 && 'is-file-mode')} role="group" aria-label="切换模型">
+                  <span className={cn('model-seg-thumb', model === 'deepseek-v4-pro' && 'is-pro')} aria-hidden="true" />
+                  <button
+                    type="button"
+                    className={cn(model === 'deepseek-flash' && 'is-active')}
+                    onClick={() => chooseModel('deepseek-flash')}
+                    title={`${t('DeepSeek Flash')} · ${t('支持文件解析')}`}
+                  >
+                    Flash
+                  </button>
+                  <button
+                    type="button"
+                    className={cn(model === 'deepseek-v4-pro' && 'is-active')}
+                    onClick={() => chooseModel('deepseek-v4-pro')}
+                    title={`${t('DeepSeek V4 Pro')} · ${t('复杂推理与写作')}`}
+                  >
+                    V4
+                  </button>
+                </div>
+                <button
+                  type="button"
+                  className={cn('tool-pill', deepThink && 'is-active')}
+                  aria-pressed={deepThink}
+                  onClick={() => setDeepThink((value) => !value)}
+                  title={t('深度思考')}
+                >
+                  <Atom size={12} strokeWidth={1.6} />
+                  {t('深度思考')}
+                </button>
+              </div>
+
+              <div className="composer-right">
+                <button
+                  type="button"
+                  className={cn('composer-icon', attachOpen && 'bg-[var(--glass-hover)] text-[var(--text-primary)]')}
+                  title={t('更多功能')}
+                  aria-label={t('更多功能')}
+                  onClick={() => setAttachOpen((value) => !value)}
+                >
+                  <PlusCircle size={17} strokeWidth={1.5} />
+                </button>
+                <button
+                  type="button"
+                  className={cn('composer-icon', listening && 'text-[#7e9aff]')}
+                  title={listening ? t('停止语音输入') : t('语音输入')}
+                  aria-label={listening ? t('停止语音输入') : t('语音输入')}
+                  onClick={toggleMic}
+                >
+                  <Mic size={16} strokeWidth={1.5} className={listening ? 'animate-pulse' : ''} />
+                </button>
+                {streaming ? (
+                  <button type="button" className="send-button is-stop" title="停止生成" aria-label="停止生成" onClick={onStop}>
+                    <Square size={10} fill="currentColor" />
+                  </button>
+                ) : (draft.trim() || attachments.length || submitting) ? (
+                  <button
+                    type="button"
+                    className="send-button is-liquid"
+                    title={t('发送')}
+                    aria-label={t('发送')}
+                    onClick={submit}
+                    disabled={submitting}
+                  >
+                    {submitting ? <Loader2 size={14} className="animate-spin" /> : <ArrowUp size={16} strokeWidth={2.2} />}
+                  </button>
+                ) : null}
+              </div>
+            </div>
+          </div>
+        </GlowGlass>
+
+        <div className="composer-token-line">
+          <span className="composer-token-primary"><TokenIcon size={12} />{t('总计')} {formatTokens(tokenTotals?.total)}</span>
+          <span>{t('输入')} {formatTokens(tokenTotals?.input)}</span>
+          <span>{t('输出')} {formatTokens(tokenTotals?.output)}</span>
+          <span>{t('缓存命中')} {formatTokens(tokenTotals?.cacheHit)}</span>
+          <span>{t('上下文')} {formatTokens(tokenTotals?.context)} / 128k</span>
+        </div>
+        <div className="composer-context-track" aria-hidden="true">
+          <span style={{ width: `${Math.min(100, ((tokenTotals?.context || 0) / 131072) * 100)}%` }} />
+        </div>
+        <div className="composer-note">
+          <span>{t('回答由 AI 生成，仅供参考')}</span>
+        </div>
+
+        <input
+          ref={fileRef}
+          type="file"
+          multiple
+          className="hidden"
+          onChange={(event) => {
+            addFiles(event.target.files)
+            event.target.value = ''
+          }}
+        />
+      </div>
+    </div>
+  )
+}

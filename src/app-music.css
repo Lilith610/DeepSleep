@@ -1,0 +1,520 @@
+/* 音乐页新增样式：收藏、最近搜索/播放、歌词视图与下载入口。
+   只补充 MusicPage 需要的类，基础播放器样式仍由 styles.css 提供。 */
+
+/* ------------------------------ 播放器主体 ------------------------------ */
+.music-now.has-lyrics .music-cover-wrap {
+  width: 126px;
+  height: 126px;
+  margin-top: 8px;
+}
+
+.music-now.has-lyrics .music-cover {
+  border-radius: 18px;
+}
+
+.music-now.has-lyrics .music-cover-glow {
+  opacity: 0.7;
+}
+
+.music-now.has-lyrics .music-now-meta h2 {
+  margin-top: 11px;
+}
+
+.music-now-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  margin-top: 10px;
+}
+
+.music-action-pill {
+  display: inline-flex;
+  height: 27px;
+  align-items: center;
+  gap: 4px;
+  border: 1px solid rgba(255, 255, 255, 0.13);
+  border-radius: 999px;
+  padding: 0 10px;
+  color: rgba(255, 255, 255, 0.72);
+  background: rgba(255, 255, 255, 0.06);
+  font-size: 0.59375rem;
+  line-height: 1;
+  transition: background 0.18s ease, color 0.18s ease, border-color 0.18s ease;
+}
+
+.music-action-pill.is-active {
+  border-color: rgba(255, 139, 114, 0.46);
+  color: #ffb29b;
+  background: rgba(255, 139, 114, 0.13);
+}
+
+.music-action-pill:active {
+  transform: scale(0.96);
+}
+
+.music-action-pill:disabled {
+  opacity: 0.6;
+}
+
+html[data-theme="light"] .music-action-pill {
+  border-color: rgba(25, 20, 36, 0.11);
+  color: rgba(36, 29, 48, 0.68);
+  background: rgba(255, 255, 255, 0.5);
+}
+
+html[data-theme="light"] .music-action-pill.is-active {
+  border-color: rgba(214, 92, 66, 0.36);
+  color: #c2543b;
+  background: rgba(255, 177, 154, 0.24);
+}
+
+/* -------------------------------- 歌词 -------------------------------- */
+.music-lyrics {
+  position: relative;
+  width: min(100%, 360px);
+  height: 118px;
+  margin: 12px auto 0;
+  overflow: hidden;
+  contain: layout paint style;
+  -webkit-mask-image: linear-gradient(to bottom, transparent 0, #000 24%, #000 76%, transparent 100%);
+  mask-image: linear-gradient(to bottom, transparent 0, #000 24%, #000 76%, transparent 100%);
+  touch-action: pan-y;
+}
+
+.music-lyrics-inner {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  will-change: transform;
+  transition: transform 0.34s cubic-bezier(0.22, 1, 0.36, 1);
+  transform: translate3d(0, 0, 0);
+}
+
+.music-lyric-line {
+  display: block;
+  width: 100%;
+  flex: none;
+  border: 0;
+  padding: 5px 12px;
+  color: rgba(255, 255, 255, 0.42);
+  background: transparent;
+  font-size: 0.71875rem;
+  line-height: 1.55;
+  text-align: center;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  overflow: hidden;
+  transform: scale(0.94);
+  transform-origin: center;
+  transition: color 0.22s ease, transform 0.22s ease, opacity 0.22s ease;
+}
+
+.music-lyric-line.is-active {
+  color: #fff8f4;
+  font-weight: 650;
+  transform: scale(1.09);
+  text-shadow: 0 2px 16px rgba(255, 154, 128, 0.4);
+}
+
+html[data-theme="light"] .music-lyric-line {
+  color: rgba(36, 29, 48, 0.42);
+}
+
+html[data-theme="light"] .music-lyric-line.is-active {
+  color: #2a2233;
+  text-shadow: 0 2px 14px rgba(255, 154, 128, 0.32);
+}
+
+.music-lyrics-fade {
+  display: none;
+}
+
+.music-lyrics-empty {
+  display: flex;
+  min-height: 52px;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  margin: 10px auto 0;
+}
+
+.music-lyrics-empty.is-idle {
+  min-height: 34px;
+  opacity: 0.7;
+}
+
+.music-lyrics-empty p {
+  margin: 0;
+  color: rgba(255, 255, 255, 0.4);
+  font-size: 0.625rem;
+}
+
+.music-lyrics-empty button {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  border-radius: 999px;
+  padding: 3px 9px;
+  color: rgba(255, 255, 255, 0.72);
+  background: rgba(255, 255, 255, 0.06);
+  font-size: 0.5625rem;
+}
+
+html[data-theme="light"] .music-lyrics-empty p {
+  color: rgba(36, 29, 48, 0.45);
+}
+
+html[data-theme="light"] .music-lyrics-empty button {
+  border-color: rgba(25, 20, 36, 0.11);
+  color: rgba(36, 29, 48, 0.7);
+  background: rgba(255, 255, 255, 0.5);
+}
+
+/* ------------------------------ 最近搜索 ------------------------------ */
+.music-search-block {
+  position: relative;
+}
+
+.music-recent-searches {
+  margin-top: 8px;
+  border: 1px solid rgba(255, 255, 255, 0.09);
+  border-radius: 14px;
+  padding: 9px 10px 10px;
+  background: rgba(255, 255, 255, 0.05);
+}
+
+html[data-theme="light"] .music-recent-searches {
+  border-color: rgba(30, 24, 42, 0.08);
+  background: rgba(255, 255, 255, 0.55);
+}
+
+.music-recent-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  color: rgba(255, 255, 255, 0.48);
+  font-size: 0.59375rem;
+}
+
+.music-recent-head > button {
+  color: rgba(255, 255, 255, 0.44);
+  font-size: 0.5625rem;
+}
+
+html[data-theme="light"] .music-recent-head {
+  color: rgba(36, 29, 48, 0.5);
+}
+
+html[data-theme="light"] .music-recent-head > button {
+  color: rgba(36, 29, 48, 0.48);
+}
+
+.music-recent-list {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-top: 8px;
+}
+
+.music-recent-chip {
+  display: inline-flex;
+  max-width: 100%;
+  align-items: center;
+  border: 1px solid rgba(255, 255, 255, 0.08);
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.08);
+  overflow: hidden;
+}
+
+html[data-theme="light"] .music-recent-chip {
+  border-color: rgba(30, 24, 42, 0.07);
+  background: rgba(255, 255, 255, 0.72);
+}
+
+.music-recent-keyword {
+  max-width: 150px;
+  overflow: hidden;
+  padding: 4px 3px 4px 9px;
+  color: rgba(255, 255, 255, 0.76);
+  font-size: 0.625rem;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.music-recent-remove {
+  display: inline-flex;
+  width: 20px;
+  height: 22px;
+  align-items: center;
+  justify-content: center;
+  color: rgba(255, 255, 255, 0.36);
+}
+
+.music-recent-remove:active {
+  color: #ff9d86;
+}
+
+html[data-theme="light"] .music-recent-keyword {
+  color: rgba(36, 29, 48, 0.78);
+}
+
+html[data-theme="light"] .music-recent-remove {
+  color: rgba(36, 29, 48, 0.4);
+}
+
+/* -------------------------------- 标签页 --------------------------------
+   带上 .music-page 前缀提高优先级：styles.css 在打包后可能排在本文件之后。 */
+.music-page .music-tabs {
+  gap: 13px;
+  overflow-x: auto;
+  scrollbar-width: none;
+  -ms-overflow-style: none;
+}
+
+.music-page .music-tabs::-webkit-scrollbar {
+  display: none;
+}
+
+.music-page .music-tabs button {
+  flex: none;
+  white-space: nowrap;
+}
+
+/* 滚动容器会裁掉 styles.css 里 bottom:-1 的下划线，这里收进内容区。 */
+.music-page .music-tabs button.is-active::after {
+  bottom: 0;
+}
+
+@media (max-width: 380px) {
+  .music-page .music-tabs {
+    gap: 10px;
+  }
+
+  .music-page .music-tabs button {
+    font-size: 0.6875rem;
+  }
+}
+
+/* -------------------------------- 列表行 -------------------------------- */
+.music-row-actions {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 1px;
+}
+
+.music-row-fav,
+.music-row-download {
+  display: inline-flex;
+  width: 26px;
+  height: 26px;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  border-radius: 50%;
+  color: rgba(255, 255, 255, 0.42);
+}
+
+.music-row-fav.is-active {
+  color: #ff9d86;
+}
+
+.music-row-fav:active,
+.music-row-download:active {
+  background: rgba(255, 255, 255, 0.08);
+}
+
+.music-row-download:disabled {
+  opacity: 0.8;
+}
+
+.music-row-progress {
+  color: #ffb29b;
+  font-family: var(--font-mono);
+  font-size: 0.5rem;
+  letter-spacing: -0.02em;
+}
+
+html[data-theme="light"] .music-row-fav,
+html[data-theme="light"] .music-row-download {
+  color: rgba(36, 29, 48, 0.42);
+}
+
+html[data-theme="light"] .music-row-fav.is-active {
+  color: #d65c46;
+}
+
+/* ------------------------------ 歌词编辑弹窗 ------------------------------ */
+.music-lyrics-editor {
+  position: absolute;
+  inset: 0;
+  z-index: 40;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 18px;
+  background: rgba(10, 8, 14, 0.55);
+  backdrop-filter: blur(var(--ds-glass-blur, 6px));
+  -webkit-backdrop-filter: blur(var(--ds-glass-blur, 6px));
+  animation: music-editor-in 0.18s ease-out;
+}
+
+.music-lyrics-editor-card {
+  display: flex;
+  width: 100%;
+  max-width: 360px;
+  max-height: 100%;
+  flex-direction: column;
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  border-radius: 18px;
+  padding: 13px 14px 14px;
+  color: #f5f2f8;
+  background: #211e28;
+  box-shadow: 0 26px 60px -20px rgba(0, 0, 0, 0.7);
+}
+
+html[data-theme="light"] .music-lyrics-editor-card {
+  border-color: rgba(25, 20, 36, 0.1);
+  color: #241d30;
+  background: #fbf9fd;
+}
+
+.music-lyrics-editor-card header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+
+.music-lyrics-editor-card h3 {
+  margin: 0;
+  font-size: 0.875rem;
+  font-weight: 620;
+}
+
+.music-lyrics-editor-card header > button {
+  display: inline-flex;
+  width: 26px;
+  height: 26px;
+  align-items: center;
+  justify-content: center;
+  border-radius: 50%;
+  color: inherit;
+  opacity: 0.6;
+}
+
+.music-lyrics-editor-card p {
+  margin: 7px 0 9px;
+  color: rgba(255, 255, 255, 0.45);
+  font-size: 0.5625rem;
+  line-height: 1.5;
+}
+
+html[data-theme="light"] .music-lyrics-editor-card p {
+  color: rgba(36, 29, 48, 0.5);
+}
+
+.music-lyrics-editor-card textarea {
+  width: 100%;
+  height: 160px;
+  min-height: 110px;
+  max-height: 42vh;
+  resize: vertical;
+  border: 1px solid rgba(255, 255, 255, 0.1);
+  border-radius: 11px;
+  padding: 9px 10px;
+  outline: 0;
+  color: inherit;
+  background: rgba(0, 0, 0, 0.26);
+  font-family: var(--font-mono);
+  font-size: 0.65625rem;
+  line-height: 1.65;
+}
+
+.music-lyrics-editor-card textarea:focus {
+  border-color: rgba(255, 139, 114, 0.45);
+}
+
+html[data-theme="light"] .music-lyrics-editor-card textarea {
+  border-color: rgba(25, 20, 36, 0.1);
+  background: rgba(36, 29, 48, 0.04);
+}
+
+.music-lyrics-editor-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+  margin-top: 11px;
+}
+
+.music-lyrics-editor-actions button {
+  display: inline-flex;
+  height: 32px;
+  align-items: center;
+  justify-content: center;
+  border-radius: 999px;
+  padding: 0 15px;
+  font-size: 0.65625rem;
+  font-weight: 600;
+}
+
+.music-lyrics-editor-actions .is-ghost {
+  border: 1px solid rgba(255, 255, 255, 0.13);
+  color: inherit;
+  background: transparent;
+}
+
+.music-lyrics-editor-actions .is-primary {
+  color: #241c20;
+  background: linear-gradient(140deg, #fff8f0, #ffd9c3);
+}
+
+html[data-theme="light"] .music-lyrics-editor-actions .is-ghost {
+  border-color: rgba(25, 20, 36, 0.12);
+}
+
+@keyframes music-editor-in {
+  from {
+    opacity: 0;
+    transform: scale(0.98);
+  }
+  to {
+    opacity: 1;
+    transform: scale(1);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .music-lyrics-inner,
+  .music-lyric-line,
+  .music-action-pill {
+    transition: none;
+  }
+
+  .music-lyrics-editor {
+    animation: none;
+  }
+}
+
+/* 播放模式（顺序 / 单曲 / 随机） */
+.music-mode {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 30px;
+  height: 30px;
+  border-radius: 10px;
+  color: var(--text-muted);
+  transition: color 0.16s ease, background 0.16s ease, transform 0.14s cubic-bezier(0.32, 1.42, 0.42, 1);
+}
+
+.music-mode:active { transform: scale(0.92); }
+
+.music-mode.is-active {
+  color: var(--selected-text);
+  background: color-mix(in srgb, var(--selected-text) 12%, transparent);
+}

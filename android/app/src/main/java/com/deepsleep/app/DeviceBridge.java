@@ -1,0 +1,1107 @@
+package com.deepsleep.app;
+
+import android.content.Intent;
+import android.content.pm.PackageManager;
+import android.Manifest;
+import android.content.pm.PackageManager;
+import android.speech.RecognitionListener;
+import android.speech.RecognizerIntent;
+import android.speech.SpeechRecognizer;
+import android.speech.tts.TextToSpeech;
+import android.os.Bundle;
+import android.os.Build;
+import android.util.Base64;
+import android.webkit.JavascriptInterface;
+import android.webkit.WebView;
+
+import androidx.core.content.ContextCompat;
+
+import org.json.JSONObject;
+
+import java.io.BufferedReader;
+import java.lang.reflect.Method;
+import java.io.InputStream;
+import java.io.InputStreamReader;
+import java.net.HttpURLConnection;
+import java.net.URL;
+import java.nio.charset.StandardCharsets;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.TimeUnit;
+import java.util.Locale;
+import java.util.ArrayList;
+
+import rikka.shizuku.Shizuku;
+
+/**
+ * DeepSleep 原生桥：
+ * - 查询/请求文件访问、Root、Shizuku；
+ * - 用户从工作模式显式确认后，执行 shell 命令；
+ * - 结果通过 window.DeepSleepNativeEvent 回传。
+ *
+ * 安全说明：不要在此桥中自动执行模型生成的命令；必须经过前端确认。
+ */
+public class DeviceBridge {
+    private static final int SHIZUKU_REQUEST_CODE = 4701;
+    private final MainActivity activity;
+    private final WebView webView;
+    private final ExecutorService executor = Executors.newSingleThreadExecutor();
+    private volatile boolean rootAvailable = false;
+    private final Shizuku.OnRequestPermissionResultListener shizukuListener;
+
+    public DeviceBridge(MainActivity activity, WebView webView) {
+        this.activity = activity;
+        this.webView = webView;
+        shizukuListener = (requestCode, grantResult) -> {
+            if (requestCode == SHIZUKU_REQUEST_CODE) {
+                emitStatus("shizuku-permission");
+            }
+        };
+        try {
+            Shizuku.addRequestPermissionResultListener(shizukuListener);
+        } catch (Throwable ignored) {
+            // Shizuku 未安装 / 未运行时保持降级。
+        }
+        executor.execute(this::detectRoot);
+    }
+
+    @JavascriptInterface
+    public boolean isAvailable() {
+        return true;
+    }
+
+    @JavascriptInterface
+    public String getStatus() {
+        JSONObject status = new JSONObject();
+        try {
+            status.put("root", rootAvailable);
+            status.put("shizuku", hasShizukuPermission());
+            status.put("storage", activity.hasAllFilesAccess());
+            status.put("sdk", Build.VERSION.SDK_INT);
+        } catch (Exception ignored) {
+            // ignore
+        }
+        return status.toString();
+    }
+
+    @JavascriptInterface
+    public void requestStorageAccess() {
+        activity.runOnUiThread(activity::openAllFilesSettings);
+    }
+
+    @JavascriptInterface
+    public void checkRoot() {
+        executor.execute(this::detectRoot);
+    }
+
+    @JavascriptInterface
+    public void requestShizuku() {
+        activity.runOnUiThread(() -> {
+            try {
+                if (!Shizuku.pingBinder()) {
+                    activity.toastOnUi("Shizuku 服务未运行");
+                    emitStatus("shizuku-permission");
+                    return;
+                }
+                if (Shizuku.isPreV11()) {
+                    activity.toastOnUi("当前 Shizuku 版本过低");
+                    return;
+                }
+                if (Shizuku.checkSelfPermission() == PackageManager.PERMISSION_GRANTED) {
+                    emitStatus("shizuku-permission");
+                } else {
+                    Shizuku.requestPermission(SHIZUKU_REQUEST_CODE);
+                }
+            } catch (Throwable error) {
+                activity.toastOnUi("Shizuku 不可用");
+            }
+        });
+    }
+
+    /**
+     * 用户已在前端确认的执行入口。默认优先 Root，其次 Shizuku。
+     */
+    @JavascriptInterface
+    public void runCommand(final String command, final boolean preferRoot) {
+        if (command == null || command.trim().isEmpty()) return;
+        executor.execute(() -> {
+            Process process;
+            try {
+                if (preferRoot && rootAvailable) {
+                    process = new ProcessBuilder("su", "-c", command).redirectErrorStream(true).start();
+                } else if (hasShizukuPermission()) {
+                    process = newShizukuProcess(command);
+                } else if (rootAvailable) {
+                    process = new ProcessBuilder("su", "-c", command).redirectErrorStream(true).start();
+                } else {
+                    emitCommandResult(command, -1, "需要先授权 Root 或 Shizuku");
+                    return;
+                }
+                String output = readProcess(process);
+                boolean finished = process.waitFor(30, TimeUnit.SECONDS);
+                if (!finished) {
+                    process.destroy();
+                    output += "\n[命令执行超时]";
+                }
+                emitCommandResult(command, process.exitValue(), output);
+            } catch (Throwable error) {
+                emitCommandResult(command, -1, error.getMessage() == null ? "命令执行失败" : error.getMessage());
+            }
+        });
+    }
+
+    /**
+     * 通过 ADB shell（Shizuku 服务）读取设备实时快照。
+     * 返回 JSON；不可用时 ok=false，前端会降级。
+     */
+    @JavascriptInterface
+    public String getDeviceSnapshot() {
+        JSONObject result = new JSONObject();
+        try {
+            String script = "echo __DS_BATTERY__; dumpsys battery; "
+                    + "echo __DS_MODEL__; getprop ro.product.model; "
+                    + "echo __DS_BRAND__; getprop ro.product.brand; "
+                    + "echo __DS_RELEASE__; getprop ro.build.version.release; "
+                    + "echo __DS_SDK__; getprop ro.build.version.sdk; "
+                    + "echo __DS_DF__; df -k /data; echo __DS_END__";
+            String output = runShellSync(script);
+            String battery = section(output, "__DS_BATTERY__", "__DS_MODEL__");
+            String model = section(output, "__DS_MODEL__", "__DS_BRAND__").trim();
+            String brand = section(output, "__DS_BRAND__", "__DS_RELEASE__").trim();
+            String release = section(output, "__DS_RELEASE__", "__DS_SDK__").trim();
+            String sdk = section(output, "__DS_SDK__", "__DS_DF__").trim();
+            String df = section(output, "__DS_DF__", "__DS_END__").trim();
+
+            int level = extractInt(battery, "level", -1);
+            int scale = extractInt(battery, "scale", 100);
+            int status = extractInt(battery, "status", 0);
+            int temperature = extractInt(battery, "temperature", 0);
+            int voltage = extractInt(battery, "voltage", 0);
+            int percent = level >= 0 && scale > 0 ? Math.round(level * 100f / scale) : -1;
+
+            JSONObject batteryJson = new JSONObject();
+            batteryJson.put("percent", percent);
+            batteryJson.put("status", status);
+            batteryJson.put("statusText", batteryStatusText(status));
+            batteryJson.put("temperatureC", temperature / 10.0);
+            batteryJson.put("voltageMv", voltage);
+
+            JSONObject storage = new JSONObject();
+            String[] lines = df.split("\n");
+            if (lines.length >= 2) {
+                String[] cols = lines[lines.length - 1].trim().split("\s+");
+                if (cols.length >= 4) {
+                    try {
+                        long totalKb = Long.parseLong(cols[1]);
+                        long usedKb = Long.parseLong(cols[2]);
+                        long freeKb = Long.parseLong(cols[3]);
+                        storage.put("totalBytes", totalKb * 1024L);
+                        storage.put("usedBytes", usedKb * 1024L);
+                        storage.put("freeBytes", freeKb * 1024L);
+                    } catch (NumberFormatException ignored) {
+                        // 部分 ROM 的 df 输出格式不同，忽略容量。
+                    }
+                }
+            }
+
+            result.put("ok", true);
+            result.put("shell", hasShizukuPermission() ? "shizuku-adb" : "root");
+            result.put("battery", batteryJson);
+            result.put("storage", storage);
+            result.put("model", model);
+            result.put("brand", brand);
+            result.put("release", release);
+            result.put("sdk", parseIntSafe(sdk, Build.VERSION.SDK_INT));
+        } catch (Throwable error) {
+            try {
+                result.put("ok", false);
+                result.put("error", error.getMessage() == null ? "设备快照读取失败" : error.getMessage());
+            } catch (Exception ignored) {
+                // ignore
+            }
+        }
+        return result.toString();
+    }
+
+    private String runShellSync(String command) throws Exception {
+        Process process;
+        if (hasShizukuPermission()) {
+            process = newShizukuProcess(command);
+        } else if (rootAvailable) {
+            process = new ProcessBuilder("su", "-c", command).redirectErrorStream(true).start();
+        } else {
+            throw new IllegalStateException("需要先授权 Root 或 Shizuku");
+        }
+        String output = readProcess(process);
+        if (!process.waitFor(6, TimeUnit.SECONDS)) {
+            process.destroy();
+            output += "\n[设备快照读取超时]";
+        }
+        return output;
+    }
+
+    private static String section(String text, String start, String end) {
+        int from = text.indexOf(start);
+        if (from < 0) return "";
+        from += start.length();
+        int to = text.indexOf(end, from);
+        return to < 0 ? text.substring(from) : text.substring(from, to);
+    }
+
+    private static int extractInt(String text, String key, int fallback) {
+        for (String line : text.split("\n")) {
+            String trimmed = line.trim();
+            if (trimmed.startsWith(key + ":")) {
+                try {
+                    return Integer.parseInt(trimmed.substring(key.length() + 1).trim());
+                } catch (NumberFormatException ignored) {
+                    return fallback;
+                }
+            }
+        }
+        return fallback;
+    }
+
+    private static int parseIntSafe(String text, int fallback) {
+        try {
+            return Integer.parseInt(text.trim());
+        } catch (Exception ignored) {
+            return fallback;
+        }
+    }
+
+    private static String batteryStatusText(int status) {
+        switch (status) {
+            case 2: return "充电中";
+            case 3: return "放电中";
+            case 4: return "未充电";
+            case 5: return "已充满";
+            default: return "未知";
+        }
+    }
+
+    @JavascriptInterface
+    public boolean isMusicAvailable() {
+        return true;
+    }
+
+    @JavascriptInterface
+    public void musicSetQueue(final String queueJson, final int index) {
+        Intent intent = new Intent(activity, MusicPlaybackService.class)
+                .setAction(MusicPlaybackService.ACTION_SET_QUEUE)
+                .putExtra(MusicPlaybackService.EXTRA_QUEUE, queueJson)
+                .putExtra(MusicPlaybackService.EXTRA_INDEX, index);
+        startMusicService(intent);
+    }
+
+    @JavascriptInterface
+    public void musicToggle() {
+        startMusicService(new Intent(activity, MusicPlaybackService.class)
+                .setAction(MusicPlaybackService.ACTION_TOGGLE));
+    }
+
+    @JavascriptInterface
+    public void musicNext() {
+        startMusicService(new Intent(activity, MusicPlaybackService.class)
+                .setAction(MusicPlaybackService.ACTION_NEXT));
+    }
+
+    @JavascriptInterface
+    public void musicPrev() {
+        startMusicService(new Intent(activity, MusicPlaybackService.class)
+                .setAction(MusicPlaybackService.ACTION_PREV));
+    }
+
+    /** 0=顺序 1=单曲循环 2=随机，同步给通知栏与播放服务。 */
+    @JavascriptInterface
+    public void musicSetMode(final int mode) {
+        MusicPlaybackService.pendingMode = Math.max(0, Math.min(2, mode));
+        // 服务没在跑就不用把它拉起来，否则会因为没有前台通知被杀。
+        if (!MusicPlaybackService.running) return;
+        startMusicService(new Intent(activity, MusicPlaybackService.class)
+                .setAction(MusicPlaybackService.ACTION_MODE)
+                .putExtra(MusicPlaybackService.EXTRA_MODE, mode));
+    }
+
+    @JavascriptInterface
+    public void musicSeek(final int ms) {
+        startMusicService(new Intent(activity, MusicPlaybackService.class)
+                .setAction(MusicPlaybackService.ACTION_SEEK)
+                .putExtra(MusicPlaybackService.EXTRA_POSITION, ms));
+    }
+
+    @JavascriptInterface
+    public void musicVolume(final float volume) {
+        startMusicService(new Intent(activity, MusicPlaybackService.class)
+                .setAction(MusicPlaybackService.ACTION_VOLUME)
+                .putExtra(MusicPlaybackService.EXTRA_VOLUME, volume));
+    }
+
+    @JavascriptInterface
+    public void musicStop() {
+        startMusicService(new Intent(activity, MusicPlaybackService.class)
+                .setAction(MusicPlaybackService.ACTION_STOP));
+    }
+
+    @JavascriptInterface
+    public String musicState() {
+        return MusicPlaybackService.lastState;
+    }
+
+    /** 原生 HTTP GET，用于绕开 file:// 页面的 CORS 限制（仅限 json 接口）。 */
+    @JavascriptInterface
+    public String httpGet(final String urlText) {
+        HttpURLConnection connection = null;
+        try {
+            URL url = new URL(urlText);
+            String protocol = url.getProtocol();
+            if (!"https".equals(protocol) && !"http".equals(protocol)) {
+                return "{\"error\":\"unsupported protocol\"}";
+            }
+            connection = (HttpURLConnection) url.openConnection();
+            connection.setConnectTimeout(12000);
+            connection.setReadTimeout(15000);
+            connection.setInstanceFollowRedirects(true);
+            connection.setRequestProperty("User-Agent", "Mozilla/5.0 (Linux; Android 13) AppleWebKit/537.36");
+            connection.setRequestProperty("Referer", "https://music.163.com/");
+            connection.setRequestProperty("Accept", "application/json,text/plain,*/*");
+            int code = connection.getResponseCode();
+            if (code < 200 || code >= 300) {
+                return "{\"error\":\"http " + code + "\"}";
+            }
+            try (InputStream input = connection.getInputStream();
+                 BufferedReader reader = new BufferedReader(new InputStreamReader(input, StandardCharsets.UTF_8))) {
+                StringBuilder output = new StringBuilder();
+                String line;
+                while ((line = reader.readLine()) != null) {
+                    output.append(line);
+                    if (output.length() > 4 * 1024 * 1024) break;
+                }
+                return output.toString();
+            }
+        } catch (Throwable error) {
+            String message = error.getMessage() == null ? "network error" : error.getMessage();
+            return "{\"error\":" + JSONObject.quote(message) + "}";
+        } finally {
+            if (connection != null) connection.disconnect();
+        }
+    }
+
+    private void startMusicService(Intent intent) {
+        // 只有「开始播放」才允许把服务从休眠状态拉起来；其它指令在服务没跑时直接丢弃，
+        // 否则 startForegroundService 后 5 秒内没有 startForeground 会被系统判为崩溃。
+        String action = intent == null ? null : intent.getAction();
+        boolean starting = MusicPlaybackService.ACTION_SET_QUEUE.equals(action);
+        if (!starting && !MusicPlaybackService.running) return;
+        try {
+            // 服务已经在跑：用 startService，避免 foregroundServiceDidNotStartInTime 崩溃。
+            if (MusicPlaybackService.running) {
+                activity.startService(intent);
+                return;
+            }
+            ContextCompat.startForegroundService(activity, intent);
+        } catch (Throwable ignored) {
+            try {
+                activity.startService(intent);
+            } catch (Throwable ignoredAgain) {
+                // ignore
+            }
+        }
+    }
+
+    /**
+     * 在已授予 Root/Shizuku 的设备上写入文本文件，供未来的文件编辑操作使用。
+     */
+    @JavascriptInterface
+    public void writeTextFile(final String path, final String content) {
+        if (path == null || path.isEmpty()) return;
+        String encoded = Base64.encodeToString(
+                (content == null ? "" : content).getBytes(StandardCharsets.UTF_8),
+                Base64.NO_WRAP
+        );
+        String safePath = path.replace("'", "'\\''");
+        String command = "printf '%s' '" + encoded + "' | base64 -d > '" + safePath + "'";
+        runCommand(command, false);
+    }
+
+    /** 打开飞书/Shizuku 的本体 App，用户在里面把「授权给」设置好再回来。 */
+    @JavascriptInterface
+    public boolean openShizukuApp() {
+        try {
+            Intent launch = activity.getPackageManager()
+                    .getLaunchIntentForPackage("moe.shizuku.privileged.api");
+            if (launch == null) return false;
+            launch.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+            activity.startActivity(launch);
+            return true;
+        } catch (Throwable ignored) {
+            return false;
+        }
+    }
+
+    /** Shizuku 是否已安装、是否正在运行、是否已授权。 */
+    @JavascriptInterface
+    public String shizukuState() {
+        try {
+            JSONObject state = new JSONObject();
+            Intent launch = activity.getPackageManager()
+                    .getLaunchIntentForPackage("moe.shizuku.privileged.api");
+            state.put("installed", launch != null);
+            boolean running = false;
+            try {
+                running = Shizuku.pingBinder();
+            } catch (Throwable ignored) {
+                running = false;
+            }
+            state.put("running", running);
+            state.put("granted", hasShizukuPermission());
+            state.put("uid", running ? Shizuku.getUid() : -1);
+            return state.toString();
+        } catch (Exception error) {
+            return "{\"installed\":false,\"running\":false,\"granted\":false}";
+        }
+    }
+
+    /* ---------------------- 语音输入（SpeechRecognizer） ---------------------- */
+
+    private SpeechRecognizer recognizer;
+    private static final int RECORD_AUDIO_REQUEST = 4802;
+
+    /**
+     * WebView 里没有 Web Speech API，这里用系统 SpeechRecognizer。
+     * 结果通过 window.DeepSleepNativeEvent({type:"voice-result"/"voice-error"}) 回传。
+     */
+    @JavascriptInterface
+    public boolean startVoiceInput() {
+        if (ContextCompat.checkSelfPermission(activity, Manifest.permission.RECORD_AUDIO)
+                != PackageManager.PERMISSION_GRANTED) {
+            activity.runOnUiThread(() -> activity.requestPermissions(
+                    new String[]{Manifest.permission.RECORD_AUDIO}, RECORD_AUDIO_REQUEST));
+            emitSimple("voice-error", "permission");
+            return false;
+        }
+        if (!SpeechRecognizer.isRecognitionAvailable(activity)) {
+            emitSimple("voice-error", "unavailable");
+            return false;
+        }
+        activity.runOnUiThread(() -> {
+            try {
+                if (recognizer != null) {
+                    recognizer.destroy();
+                    recognizer = null;
+                }
+                recognizer = SpeechRecognizer.createSpeechRecognizer(activity);
+                recognizer.setRecognitionListener(new RecognitionListener() {
+                    @Override public void onReadyForSpeech(Bundle params) {}
+                    @Override public void onBeginningOfSpeech() {}
+                    @Override public void onRmsChanged(float rmsdB) {}
+                    @Override public void onBufferReceived(byte[] buffer) {}
+                    @Override public void onEndOfSpeech() {}
+
+                    @Override
+                    public void onError(int error) {
+                        emitSimple("voice-error", "code:" + error);
+                    }
+
+                    @Override
+                    public void onResults(Bundle results) {
+                        ArrayList<String> list = results == null ? null
+                                : results.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION);
+                        String text = (list == null || list.isEmpty()) ? "" : list.get(0);
+                        emitSimple("voice-result", text);
+                    }
+
+                    @Override
+                    public void onPartialResults(Bundle partialResults) {
+                        ArrayList<String> list = partialResults == null ? null
+                                : partialResults.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION);
+                        if (list != null && !list.isEmpty()) emitSimple("voice-partial", list.get(0));
+                    }
+
+                    @Override
+                    public void onEvent(int eventType, Bundle params) {}
+                });
+                Intent intent = new Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH);
+                intent.putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM);
+                intent.putExtra(RecognizerIntent.EXTRA_LANGUAGE, Locale.CHINA.toLanguageTag());
+                intent.putExtra(RecognizerIntent.EXTRA_PARTIAL_RESULTS, true);
+                intent.putExtra(RecognizerIntent.EXTRA_MAX_RESULTS, 1);
+                recognizer.startListening(intent);
+            } catch (Throwable error) {
+                emitSimple("voice-error", "start:" + error.getMessage());
+            }
+        });
+        return true;
+    }
+
+    @JavascriptInterface
+    public void stopVoiceInput() {
+        activity.runOnUiThread(() -> {
+            try {
+                if (recognizer != null) {
+                    recognizer.stopListening();
+                    recognizer.destroy();
+                    recognizer = null;
+                }
+            } catch (Throwable ignored) {
+                // ignore
+            }
+        });
+    }
+
+    private void emitSimple(String type, String payload) {
+        try {
+            JSONObject object = new JSONObject();
+            object.put("type", type);
+            object.put("text", payload == null ? "" : payload);
+            emit(object);
+        } catch (Exception ignored) {
+            // ignore
+        }
+    }
+
+    /* ---------------------- 语音朗读（TTS） ---------------------- */
+
+    private TextToSpeech tts;
+    private boolean ttsReady = false;
+
+    private void ensureTts() {
+        if (tts != null) return;
+        try {
+            tts = new TextToSpeech(activity, status -> {
+                if (status == TextToSpeech.SUCCESS) {
+                    try {
+                        int result = tts.setLanguage(Locale.CHINA);
+                        ttsReady = result != TextToSpeech.LANG_MISSING_DATA
+                                && result != TextToSpeech.LANG_NOT_SUPPORTED;
+                    } catch (Throwable ignored) {
+                        ttsReady = false;
+                    }
+                }
+            });
+        } catch (Throwable ignored) {
+            tts = null;
+        }
+    }
+
+    /** 朗读一段文字；返回 false 表示本机没有可用的 TTS 引擎。 */
+    @JavascriptInterface
+    public boolean speak(final String text) {
+        return speakWith(text, 1f, 1f);
+    }
+
+    /**
+     * 带音高 / 语速的朗读，用于客户端的四种音色预设。
+     * pitch: 0.5–2.0，rate: 0.5–2.0。
+     */
+    @JavascriptInterface
+    public boolean speakWith(final String text, final float pitch, final float rate) {
+        if (text == null || text.isEmpty()) return false;
+        final float safePitch = Math.max(0.5f, Math.min(2f, pitch <= 0 ? 1f : pitch));
+        final float safeRate = Math.max(0.5f, Math.min(2f, rate <= 0 ? 1f : rate));
+        activity.runOnUiThread(() -> {
+            ensureTts();
+            if (tts == null || !ttsReady) return;
+            try {
+                tts.stop();
+                tts.setPitch(safePitch);
+                tts.setSpeechRate(safeRate);
+                tts.speak(text, TextToSpeech.QUEUE_FLUSH, null, "deepsleep");
+            } catch (Throwable ignored) {
+                // ignore
+            }
+        });
+        return true;
+    }
+
+    @JavascriptInterface
+    public void stopSpeaking() {
+        activity.runOnUiThread(() -> {
+            try {
+                if (tts != null) tts.stop();
+            } catch (Throwable ignored) {
+                // ignore
+            }
+        });
+    }
+
+    /* ---------------------- 应用私目录（工作区） ---------------------- */
+
+    /** 列出 /data/data/<pkg>/files/workspace 下的文件，返回 JSON 字符串。 */
+    @JavascriptInterface
+    public String listAppFiles() {
+        return AppWorkspace.listJson(activity);
+    }
+
+    @JavascriptInterface
+    public String readAppFile(final String relativePath) {
+        return AppWorkspace.read(activity, relativePath);
+    }
+
+    /** 工作模式把产物写进私目录；内容是文本，二进制请用 base64 单独处理。 */
+    @JavascriptInterface
+    public String writeAppFile(final String relativePath, final String content) {
+        return AppWorkspace.write(activity, relativePath, content);
+    }
+
+    @JavascriptInterface
+    public String deleteAppFile(final String relativePath) {
+        return AppWorkspace.delete(activity, relativePath);
+    }
+
+    /** 导出到「下载/DeepSleep-Workspace」并交给系统文件管理器打开。 */
+    @JavascriptInterface
+    public void openAppDir() {
+        activity.runOnUiThread(() -> {
+            try {
+                AppWorkspace.openFolder(activity, true);
+            } catch (Throwable error) {
+                activity.toastOnUi("无法打开目录：" + error.getMessage());
+            }
+        });
+    }
+
+    /** 只导出不打开，用于一键备份工作文件。 */
+    @JavascriptInterface
+    public void exportAppDir() {
+        activity.runOnUiThread(() -> {
+            try {
+                AppWorkspace.openFolder(activity, true);
+                activity.toastOnUi("已导出到 下载/DeepSleep-Workspace");
+            } catch (Throwable error) {
+                activity.toastOnUi("导出失败：" + error.getMessage());
+            }
+        });
+    }
+
+    @JavascriptInterface
+    public String appDirPath() {
+        return AppWorkspace.dir(activity).getAbsolutePath();
+    }
+
+    /**
+     * 打开外部链接 / 唤起其它 App（QQ 加群、加好友等）。
+     * mqqapi:// 这类自定义 scheme 在 WebView 里点不动，必须交给系统。
+     */
+    @JavascriptInterface
+    public boolean openExternal(final String url) {
+        if (url == null || url.trim().isEmpty()) return false;
+        final String target = url.trim();
+        activity.runOnUiThread(() -> {
+            try {
+                android.content.Intent intent = new android.content.Intent(android.content.Intent.ACTION_VIEW,
+                        android.net.Uri.parse(target));
+                intent.addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK);
+                activity.startActivity(intent);
+            } catch (Throwable error) {
+                try {
+                    // QQ 没装或 scheme 不认：退回网页版 QQ 名片页。
+                    String fallback = target;
+                    if (target.contains("card_type=group")) {
+                        fallback = "https://qun.qq.com/";
+                    } else if (target.startsWith("mqqapi://")) {
+                        fallback = "https://im.qq.com/";
+                    }
+                    activity.startActivity(new android.content.Intent(android.content.Intent.ACTION_VIEW,
+                            android.net.Uri.parse(fallback))
+                            .addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK));
+                } catch (Throwable ignored) {
+                    activity.toastOnUi("没有找到可以打开该链接的应用");
+                }
+            }
+        });
+        return true;
+    }
+
+    /* ---------------------------- 系统分享 ---------------------------- */
+
+    /**
+     * 拉起系统分享面板（微信、QQ、系统应用都在里面）。
+     * 这是「分享对话」真正能打开微信的那条路径；前端在 navigator.share 不可用时调用。
+     */
+    @JavascriptInterface
+    public void shareText(final String text) {
+        activity.runOnUiThread(() -> {
+            try {
+                Intent intent = new Intent(Intent.ACTION_SEND);
+                intent.setType("text/plain");
+                intent.putExtra(Intent.EXTRA_TEXT, text == null ? "" : text);
+                intent.putExtra(Intent.EXTRA_SUBJECT, "DeepSleep 对话");
+                Intent chooser = Intent.createChooser(intent, "分享到");
+                chooser.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+                activity.startActivity(chooser);
+            } catch (Throwable error) {
+                activity.toastOnUi("分享失败：" + error.getMessage());
+            }
+        });
+    }
+
+    /** 分享一张图片（base64 PNG/JPEG，不带 data: 前缀）。 */
+    @JavascriptInterface
+    public void shareImage(final String base64Data, final String fileName) {
+        activity.runOnUiThread(() -> {
+            try {
+                byte[] bytes = Base64.decode(base64Data == null ? "" : base64Data, Base64.DEFAULT);
+                java.io.File dir = new java.io.File(activity.getCacheDir(), "shared");
+                //noinspection ResultOfMethodCallIgnored
+                dir.mkdirs();
+                String safeName = (fileName == null || fileName.isEmpty()) ? "deepsleep.png" : fileName;
+                safeName = safeName.replaceAll("[^A-Za-z0-9._\u4e00-\u9fa5-]", "_");
+                java.io.File file = new java.io.File(dir, safeName);
+                try (java.io.FileOutputStream out = new java.io.FileOutputStream(file)) {
+                    out.write(bytes);
+                }
+                android.net.Uri uri = androidx.core.content.FileProvider.getUriForFile(
+                        activity, activity.getPackageName() + ".fileprovider", file);
+                String mime = safeName.toLowerCase().endsWith(".jpg") ? "image/jpeg" : "image/png";
+                Intent intent = new Intent(Intent.ACTION_SEND);
+                intent.setType(mime);
+                intent.putExtra(Intent.EXTRA_STREAM, uri);
+                intent.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
+                Intent chooser = Intent.createChooser(intent, "分享图片");
+                chooser.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_GRANT_READ_URI_PERMISSION);
+                activity.startActivity(chooser);
+            } catch (Throwable error) {
+                activity.toastOnUi("分享图片失败：" + error.getMessage());
+            }
+        });
+    }
+
+    /** 把生成的媒体文件（base64）存到下载目录，返回保存路径。 */
+    @JavascriptInterface
+    public String saveToDownloads(final String base64Data, final String fileName, final String mime) {
+        try {
+            byte[] bytes = Base64.decode(base64Data == null ? "" : base64Data, Base64.DEFAULT);
+            String safeName = (fileName == null || fileName.isEmpty()) ? "deepsleep.bin" : fileName;
+            safeName = safeName.replaceAll("[^A-Za-z0-9._\u4e00-\u9fa5-]", "_");
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                android.content.ContentValues values = new android.content.ContentValues();
+                values.put(android.provider.MediaStore.MediaColumns.DISPLAY_NAME, safeName);
+                values.put(android.provider.MediaStore.MediaColumns.MIME_TYPE,
+                        mime == null || mime.isEmpty() ? "application/octet-stream" : mime);
+                values.put(android.provider.MediaStore.MediaColumns.RELATIVE_PATH,
+                        android.os.Environment.DIRECTORY_DOWNLOADS + "/DeepSleep");
+                android.net.Uri uri = activity.getContentResolver().insert(
+                        android.provider.MediaStore.Downloads.EXTERNAL_CONTENT_URI, values);
+                if (uri == null) return "{\"ok\":false,\"error\":\"无法创建下载项\"}";
+                try (java.io.OutputStream out = activity.getContentResolver().openOutputStream(uri)) {
+                    if (out != null) out.write(bytes);
+                }
+                return "{\"ok\":true,\"path\":\"Download/DeepSleep/" + safeName + "\"}";
+            }
+            java.io.File dir = new java.io.File(
+                    android.os.Environment.getExternalStoragePublicDirectory(
+                            android.os.Environment.DIRECTORY_DOWNLOADS), "DeepSleep");
+            //noinspection ResultOfMethodCallIgnored
+            dir.mkdirs();
+            java.io.File file = new java.io.File(dir, safeName);
+            try (java.io.FileOutputStream out = new java.io.FileOutputStream(file)) {
+                out.write(bytes);
+            }
+            return "{\"ok\":true,\"path\":\"" + file.getAbsolutePath() + "\"}";
+        } catch (Throwable error) {
+            return "{\"ok\":false,\"error\":\"" + (error.getMessage() == null ? "" : error.getMessage())
+                    .replace("\\", "\\\\").replace("\"", "\\\"") + "\"}";
+        }
+    }
+
+    /**
+     * 给 Agent 循环用的命令执行：分别捕获 stdout / stderr，
+     * 结果通过 window.DeepSleepNativeEvent({type:"tool-result", id, ...}) 回传给前端。
+     */
+    @JavascriptInterface
+    public void executeToolCall(final String callId, final String command, final boolean preferRoot) {
+        if (command == null || command.trim().isEmpty()) {
+            emitToolResult(callId, -1, "", "命令为空", 0);
+            return;
+        }
+        executor.execute(() -> {
+            long started = System.currentTimeMillis();
+            try {
+                Process process = null;
+                String channel = "";
+                StringBuilder notes = new StringBuilder();
+                String lastError = "";
+
+                if (preferRoot && rootAvailable) {
+                    try {
+                        process = new ProcessBuilder("su", "-c", command).start();
+                        channel = "root";
+                    } catch (Throwable error) {
+                        lastError = "su 启动失败：" + error.getMessage();
+                    }
+                }
+                if (process == null && hasShizukuPermission()) {
+                    try {
+                        process = newShizukuProcess(command);
+                        channel = "shizuku";
+                    } catch (Throwable error) {
+                        lastError = "Shizuku 执行失败：" + error.getMessage();
+                    }
+                }
+                if (process == null && rootAvailable) {
+                    try {
+                        process = new ProcessBuilder("su", "-c", command).start();
+                        channel = "root";
+                    } catch (Throwable error) {
+                        lastError = "su 启动失败：" + error.getMessage();
+                    }
+                }
+                // 最后一档：应用自身权限的 shell。pm / getprop / ls 这类命令照样能用，
+                // 总比直接回一句"未授权"让模型卡住要好。
+                // Shizuku 已连接但没授权：主动弹一次授权，并明确告诉模型/用户该点哪里。
+                boolean shizukuReady = false;
+                try {
+                    shizukuReady = Shizuku.pingBinder();
+                } catch (Throwable ignored) {
+                    // ignore
+                }
+                if (process == null && shizukuReady && !hasShizukuPermission()) {
+                    activity.runOnUiThread(this::requestShizuku);
+                    notes.append("[Shizuku 已运行但没有授权，已弹出授权框，请点『允许』后重试]\n");
+                }
+                if (process == null) {
+                    try {
+                        process = new ProcessBuilder("/system/bin/sh", "-c", command).start();
+                        channel = "app";
+                        notes.append("[未获得 Root/Shizuku，改用应用权限执行，系统级命令可能失败]\n");
+                        if (!lastError.isEmpty()) notes.append("[").append(lastError).append("]\n");
+                    } catch (Throwable error) {
+                        emitToolResult(callId, -1, "", "无法启动 shell：" + error.getMessage(), 0);
+                        return;
+                    }
+                }
+                final String channelName = channel;
+                final Process proc = process;
+
+                final StringBuilder out = new StringBuilder();
+                final StringBuilder err = new StringBuilder();
+                Thread outReader = new Thread(() -> {
+                    try {
+                        out.append(readProcess(proc));
+                    } catch (Throwable ignored) {
+                        // ignore
+                    }
+                });
+                Thread errReader = new Thread(() -> err.append(readProcess(proc.getErrorStream())));
+                outReader.start();
+                errReader.start();
+
+                boolean finished = proc.waitFor(45, TimeUnit.SECONDS);
+                if (!finished) {
+                    proc.destroy();
+                    err.append("\n[命令执行超时，已强制结束]");
+                }
+                outReader.join(800);
+                errReader.join(800);
+                String stderr = err.toString();
+                StringBuilder prefix = new StringBuilder();
+                if ("app".equals(channelName)) {
+                    prefix.append("[通道：应用权限，未使用 Root/Shizuku]\n");
+                } else if (!channelName.isEmpty()) {
+                    prefix.append("[通道：").append(channelName).append("]\n");
+                }
+                emitToolResult(callId, finished ? proc.exitValue() : -1,
+                        out.toString(), prefix + stderr, System.currentTimeMillis() - started);
+            } catch (Throwable error) {
+                emitToolResult(callId, -1, "", error.getMessage() == null ? "命令执行失败" : error.getMessage(),
+                        System.currentTimeMillis() - started);
+            }
+        });
+    }
+
+    /** 读取一个文本文件（受 Android 权限限制），供 Agent 的 read_file 工具使用。 */
+    @JavascriptInterface
+    public void readFileTool(final String callId, final String path) {
+        executor.execute(() -> {
+            long started = System.currentTimeMillis();
+            try {
+                java.io.File file = new java.io.File(path);
+                if (!file.exists() || !file.isFile()) {
+                    emitToolResult(callId, -1, "", "文件不存在：" + path, 0);
+                    return;
+                }
+                if (file.length() > 512 * 1024) {
+                    emitToolResult(callId, -1, "", "文件超过 512 KB，请用 shell 截断读取", 0);
+                    return;
+                }
+                java.io.ByteArrayOutputStream buffer = new java.io.ByteArrayOutputStream();
+                try (java.io.FileInputStream in = new java.io.FileInputStream(file)) {
+                    byte[] chunk = new byte[8192];
+                    int read;
+                    while ((read = in.read(chunk)) > 0) buffer.write(chunk, 0, read);
+                }
+                emitToolResult(callId, 0, buffer.toString("UTF-8"), "",
+                        System.currentTimeMillis() - started);
+            } catch (Throwable error) {
+                emitToolResult(callId, -1, "", error.getMessage() == null ? "读取失败" : error.getMessage(),
+                        System.currentTimeMillis() - started);
+            }
+        });
+    }
+
+    private void emitToolResult(String callId, int code, String stdout, String stderr, long elapsedMs) {
+        try {
+            JSONObject payload = new JSONObject();
+            payload.put("type", "tool-result");
+            payload.put("id", callId == null ? "" : callId);
+            payload.put("code", code);
+            payload.put("stdout", stdout == null ? "" : stdout);
+            payload.put("stderr", stderr == null ? "" : stderr);
+            payload.put("elapsed", elapsedMs);
+            emit(payload);
+        } catch (Throwable ignored) {
+            // ignore
+        }
+    }
+
+    private Process newShizukuProcess(String command) throws Exception {
+        Method method = Shizuku.class.getDeclaredMethod(
+                "newProcess", String[].class, String[].class, String.class);
+        method.setAccessible(true);
+        return (Process) method.invoke(null, new String[]{"sh", "-c", command}, null, null);
+    }
+
+    /** Shizuku 诊断信息，设置页用来告诉用户到底卡在哪一步。 */
+    @JavascriptInterface
+    public String shizukuDiag() {
+        JSONObject diag = new JSONObject();
+        try {
+            diag.put("installed", true);
+            boolean ping = false;
+            try {
+                ping = Shizuku.pingBinder();
+            } catch (Throwable ignored) {
+                // ignore
+            }
+            diag.put("running", ping);
+            boolean granted = false;
+            try {
+                granted = ping && Shizuku.checkSelfPermission() == PackageManager.PERMISSION_GRANTED;
+            } catch (Throwable ignored) {
+                // ignore
+            }
+            diag.put("granted", granted);
+            try {
+                diag.put("uid", ping ? Shizuku.getUid() : -1);
+            } catch (Throwable ignored) {
+                diag.put("uid", -1);
+            }
+            try {
+                diag.put("version", ping ? Shizuku.getVersion() : "");
+            } catch (Throwable ignored) {
+                diag.put("version", "");
+            }
+            try {
+                diag.put("preV11", Shizuku.isPreV11());
+            } catch (Throwable ignored) {
+                diag.put("preV11", false);
+            }
+        } catch (Throwable error) {
+            try {
+                diag.put("error", error.getMessage() == null ? "unknown" : error.getMessage());
+            } catch (Exception ignored) {
+                // ignore
+            }
+        }
+        return diag.toString();
+    }
+
+    private boolean hasShizukuPermission() {
+        try {
+            return Shizuku.pingBinder() && Shizuku.checkSelfPermission() == PackageManager.PERMISSION_GRANTED;
+        } catch (Throwable ignored) {
+            return false;
+        }
+    }
+
+    private void detectRoot() {
+        boolean available = false;
+        try {
+            Process process = new ProcessBuilder("su", "-c", "id")
+                    .redirectErrorStream(true)
+                    .start();
+            String output = readProcess(process);
+            boolean finished = process.waitFor(6, TimeUnit.SECONDS);
+            available = finished && process.exitValue() == 0 && output.contains("uid=0");
+            if (!finished) process.destroy();
+        } catch (Throwable ignored) {
+            available = false;
+        }
+        rootAvailable = available;
+        emitStatus("root-check");
+    }
+
+    private String readProcess(InputStream input) {
+        StringBuilder output = new StringBuilder();
+        try (BufferedReader reader = new BufferedReader(new InputStreamReader(input))) {
+            String line;
+            while ((line = reader.readLine()) != null) {
+                output.append(line).append('\n');
+                if (output.length() > 20000) {
+                    output.append("[输出截断]");
+                    break;
+                }
+            }
+        } catch (Throwable ignored) {
+            // ignore
+        }
+        return output.toString();
+    }
+
+    private String readProcess(Process process) throws Exception {
+        StringBuilder output = new StringBuilder();
+        try (BufferedReader reader = new BufferedReader(new InputStreamReader(process.getInputStream()))) {
+            String line;
+            while ((line = reader.readLine()) != null) {
+                output.append(line).append('\n');
+                if (output.length() > 20000) {
+                    output.append("[输出截断]");
+                    break;
+                }
+            }
+        }
+        return output.toString();
+    }
+
+    private void emitStatus(String type) {
+        try {
+            JSONObject payload = new JSONObject();
+            payload.put("type", type);
+            payload.put("root", rootAvailable);
+            payload.put("shizuku", hasShizukuPermission());
+            payload.put("storage", activity.hasAllFilesAccess());
+            emit(payload);
+        } catch (Exception ignored) {
+            // ignore
+        }
+    }
+
+    private void emitCommandResult(String command, int code, String output) {
+        try {
+            JSONObject payload = new JSONObject();
+            payload.put("type", "command-result");
+            payload.put("command", command);
+            payload.put("code", code);
+            payload.put("output", output == null ? "" : output);
+            emit(payload);
+        } catch (Exception ignored) {
+            // ignore
+        }
+    }
+
+    private void emit(JSONObject payload) {
+        final String script = "window.DeepSleepNativeEvent && window.DeepSleepNativeEvent("
+                + JSONObject.quote(payload.toString()) + ");";
+        webView.post(() -> webView.evaluateJavascript(script, null));
+    }
+
+    public void destroy() {
+        try {
+            Shizuku.removeRequestPermissionResultListener(shizukuListener);
+        } catch (Throwable ignored) {
+            // ignore
+        }
+        executor.shutdownNow();
+    }
+}

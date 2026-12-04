@@ -1,0 +1,15 @@
+node_modules
+dist
+.DS_Store
+*.log
+
+# 构建产物 / 本地缓存
+release/
+apk/
+android/.gradle/
+android/app/build/
+android/build/
+android/local.properties
+android/build.log
+DeepSleep-*.apk
+.release-app.js

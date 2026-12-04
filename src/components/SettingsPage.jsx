@@ -1,0 +1,1001 @@
+import React, { useEffect, useRef, useState } from 'react'
+import {
+  Activity,
+  AlertTriangle,
+  ArrowLeft,
+  Check,
+  ChevronRight,
+  Copy,
+  Database,
+  ExternalLink,
+  Eye,
+  EyeOff,
+  File,
+  FileArchive,
+  FileCode2,
+  FileImage,
+  FileText,
+  FileVideo,
+  FolderOpen,
+  Github,
+  Image as ImageIcon,
+  Info,
+  KeyRound,
+  Languages,
+  Loader2,
+  LockKeyhole,
+  Monitor,
+  Moon,
+  MessageCircle,
+  Music2,
+  RefreshCw,
+  ShieldCheck,
+  Sun,
+  Trash2,
+  UploadCloud,
+  UserPlus,
+  Users,
+  Wifi,
+  X,
+} from 'lucide-react'
+import BrandMark from './BrandMark.jsx'
+import SegmentedControl from './SegmentedControl.jsx'
+import GenSettings from './GenSettings.jsx'
+import { clearAvatar, loadAvatar, openExternal, qqFriendUrl, qqGroupUrl, readAvatarFile, saveAvatar, QQ_DEVELOPER, QQ_GROUP } from '../lib/avatar.js'
+import { testConnection } from '../lib/api.js'
+import { applyGlassBlur, getGlassBlur, GLASS_MAX, GLASS_MIN } from '../lib/glass.js'
+import { useEscape } from '../lib/hooks.js'
+import { LANGUAGES, useI18n } from '../i18n/I18nContext.jsx'
+import { THEME_OPTIONS, useTheme } from '../theme/ThemeContext.jsx'
+import {
+  appDirPath,
+  checkRoot,
+  getDeviceSnapshot,
+  getNativeStatus,
+  hasNativeBridge,
+  onNativeEvent,
+  openAppDir,
+  openShizukuApp,
+  requestShizuku,
+  requestStorageAccess,
+} from '../lib/native.js'
+import { formatBytes, listWorkspace, readWorkspaceFile, removeWorkspaceFile } from '../lib/workspace.js'
+import { cn, formatShortDate } from '../lib/utils.js'
+import '../app-settings.css'
+
+const THEME_ICONS = { dark: Moon, light: Sun, system: Monitor, custom: ImageIcon }
+const APP_VERSION = '1.0.0'
+const DSHA_URL = 'https://github.com/DSH-APP/DSHA'
+
+const WORK_IMAGE_EXT = new Set(['png', 'jpg', 'jpeg', 'gif', 'webp', 'bmp', 'svg', 'avif', 'heic', 'ico'])
+const WORK_VIDEO_EXT = new Set(['mp4', 'mov', 'webm', 'mkv', 'avi', 'm4v', '3gp'])
+const WORK_ARCHIVE_EXT = new Set(['zip', 'rar', '7z', 'tar', 'gz', 'bz2', 'xz'])
+const WORK_CODE_EXT = new Set([
+  'js', 'jsx', 'ts', 'tsx', 'mjs', 'cjs', 'css', 'scss', 'less', 'html', 'htm', 'vue', 'svelte',
+  'py', 'java', 'c', 'cpp', 'cc', 'h', 'hpp', 'go', 'rs', 'php', 'rb', 'sql', 'sh', 'bash',
+  'zsh', 'bat', 'ps1', 'kt', 'kts', 'swift', 'dart', 'lua', 'r', 'scala', 'json', 'jsonc',
+  'yaml', 'yml', 'toml', 'xml', 'graphql', 'proto',
+])
+const WORK_TEXT_EXT = new Set([
+  'txt', 'md', 'markdown', 'csv', 'log', 'ini', 'cfg', 'conf', 'env', 'tex', 'gitignore',
+  'dockerignore', 'lock',
+])
+const WORK_KIND_ICONS = {
+  image: FileImage,
+  video: FileVideo,
+  archive: FileArchive,
+  code: FileCode2,
+  text: FileText,
+  file: File,
+}
+
+function workFileExt(name = '') {
+  const parts = String(name).toLowerCase().split('.')
+  return parts.length > 1 ? parts.pop() : ''
+}
+
+function workFileKind(name) {
+  const ext = workFileExt(name)
+  if (WORK_IMAGE_EXT.has(ext)) return 'image'
+  if (WORK_VIDEO_EXT.has(ext)) return 'video'
+  if (WORK_ARCHIVE_EXT.has(ext)) return 'archive'
+  if (WORK_CODE_EXT.has(ext)) return 'code'
+  if (WORK_TEXT_EXT.has(ext)) return 'text'
+  return 'file'
+}
+
+function isPreviewableWorkFile(name) {
+  const kind = workFileKind(name)
+  return kind === 'code' || kind === 'text'
+}
+
+function formatWorkTime(value, t) {
+  const time = Number(value) || 0
+  if (!time) return '—'
+  const diff = Date.now() - time
+  if (diff < 0) return t('刚刚')
+  if (diff < 60 * 1000) return t('刚刚')
+  if (diff < 60 * 60 * 1000) return t('{n} 分钟前', { n: Math.max(1, Math.floor(diff / 60000)) })
+  if (diff < 24 * 60 * 60 * 1000) return t('{n} 小时前', { n: Math.max(1, Math.floor(diff / 3600000)) })
+  if (diff < 48 * 60 * 60 * 1000) return t('昨天')
+  return formatShortDate(time)
+}
+
+function StatusLine({ status, text }) {
+  if (!status) return null
+  return (
+    <div className={cn(
+      'mt-2 flex items-start gap-1.5 text-[10px] leading-relaxed',
+      status === 'success' ? 'text-[#4fbd8b]' : status === 'error' ? 'text-[#d98989]' : 'text-[var(--text-muted)]',
+    )}>
+      {status === 'loading' && <Loader2 size={11} className="mt-[1px] animate-spin" />}
+      {status === 'success' && <Check size={11} className="mt-[1px]" />}
+      {status === 'error' && <X size={11} className="mt-[1px]" />}
+      <span>{text}</span>
+    </div>
+  )
+}
+
+function formatGb(bytes) {
+  const value = Number(bytes)
+  if (!Number.isFinite(value) || value <= 0) return '—'
+  return `${(value / 1024 / 1024 / 1024).toFixed(1)} GB`
+}
+
+export default function SettingsPage({
+  open,
+  onClose,
+  apiConfig,
+  onSaveApiConfig,
+  sessions,
+  onImportFile,
+  onClearAll,
+  notify,
+  onOpenMusic,
+}) {
+  const { mode, setMode, customImage, setCustomImage, clearCustomImage } = useTheme()
+  const { language, setLanguage, t } = useI18n()
+  const [key, setKey] = useState(apiConfig.apiKey || '')
+  const [baseUrl, setBaseUrl] = useState(apiConfig.baseUrl || 'https://api.deepseek.com')
+  const [remember, setRemember] = useState(apiConfig.remember !== false)
+  const [showKey, setShowKey] = useState(false)
+  const [glassBlur, setGlassBlur] = useState(getGlassBlur)
+  const [avatar, setAvatar] = useState(loadAvatar)
+  const avatarInputRef = useRef(null)
+
+  const handleAvatarPick = async (event) => {
+    const file = event.target.files?.[0]
+    event.target.value = ''
+    if (!file) return
+    try {
+      const dataUrl = await readAvatarFile(file)
+      saveAvatar(dataUrl)
+      setAvatar(dataUrl)
+      window.dispatchEvent(new Event('dsc-avatar-changed'))
+      notify?.(t('头像已更新'), 'success')
+    } catch (error) {
+      notify?.(error.message || t('头像处理失败'), 'error')
+    }
+  }
+
+  const openQq = (url, id) => {
+    const result = openExternal(url)
+    if (result === 'fail') {
+      try { navigator.clipboard?.writeText(id) } catch { /* ignore */ }
+      notify?.(t('没有找到 QQ，已复制号码：{id}', { id }), 'info', 4000)
+    }
+  }
+
+  const handleJoinGroup = () => openQq(qqGroupUrl(), QQ_GROUP)
+  const handleAddFriend = () => openQq(qqFriendUrl(), QQ_DEVELOPER)
+
+  const removeAvatar = () => {
+    clearAvatar()
+    setAvatar('')
+    window.dispatchEvent(new Event('dsc-avatar-changed'))
+    notify?.(t('已恢复默认头像'), 'info')
+  }
+  const [testState, setTestState] = useState(null)
+  const [testMessage, setTestMessage] = useState('')
+  const [confirmClear, setConfirmClear] = useState(false)
+  const [uploadingImage, setUploadingImage] = useState(false)
+  const [native, setNative] = useState(() => getNativeStatus())
+  const [nativeBusy, setNativeBusy] = useState('')
+  const [snapshot, setSnapshot] = useState(null)
+  const [snapshotState, setSnapshotState] = useState('idle')
+  const [snapshotError, setSnapshotError] = useState('')
+  const [workspace, setWorkspace] = useState({ loading: false, loaded: false, root: '', files: [], error: '' })
+  const [preview, setPreview] = useState(null)
+  const nativeReady = hasNativeBridge()
+  const importRef = useRef(null)
+  const backgroundRef = useRef(null)
+  const timersRef = useRef([])
+
+  const later = (callback, delay) => {
+    const id = window.setTimeout(callback, delay)
+    timersRef.current.push(id)
+    return id
+  }
+
+  const loadWorkspace = () => {
+    setWorkspace((current) => ({ ...current, loading: true, error: '' }))
+    later(() => {
+      try {
+        const result = listWorkspace()
+        setWorkspace({
+          loading: false,
+          loaded: true,
+          root: result?.root || '',
+          files: Array.isArray(result?.files) ? result.files.filter((file) => file && !file.isDir) : [],
+          error: result?.ok === false
+            ? (result.error === 'NO_BRIDGE' ? t('仅在 Android 安装版可用') : (result.error || t('读取工作目录失败')))
+            : '',
+        })
+      } catch {
+        setWorkspace({ loading: false, loaded: true, root: '', files: [], error: t('读取工作目录失败') })
+      }
+    }, 20)
+  }
+
+  useEffect(() => {
+    if (open) loadWorkspace()
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [open])
+
+  useEffect(() => () => {
+    timersRef.current.forEach((id) => window.clearTimeout(id))
+    timersRef.current = []
+  }, [])
+
+  useEffect(() => {
+    if (!open || !nativeReady) return undefined
+    try { setNative(getNativeStatus()) } catch { /* 桥接状态读取失败时保留旧值 */ }
+    const handler = (payload) => {
+      try {
+        const event = typeof payload === 'string' ? JSON.parse(payload) : payload
+        if (event.type === 'status' || event.type === 'root-check' || event.type === 'shizuku-permission') {
+          setNative((current) => ({ ...current, ...event, available: true }))
+        }
+      } catch { /* ignore */ }
+    }
+    return onNativeEvent(handler)
+  }, [open, nativeReady])
+
+  useEscape(onClose, open)
+
+  useEffect(() => {
+    if (!open) {
+      setPreview(null)
+      return
+    }
+    setKey(apiConfig.apiKey || '')
+    setBaseUrl(apiConfig.baseUrl || 'https://api.deepseek.com')
+    setRemember(apiConfig.remember !== false)
+    setShowKey(false)
+    setTestState(null)
+    setTestMessage('')
+    setConfirmClear(false)
+  }, [open, apiConfig])
+
+  if (!open) return null
+
+  const messageCount = sessions.reduce((count, session) => count + (session.messages?.length || 0), 0)
+  const importCount = sessions.filter((session) => session.imported).length
+
+  const save = () => {
+    const normalized = baseUrl.trim().replace(/\/+$/, '')
+    if (!/^https?:\/\/.+/i.test(normalized)) {
+      setTestState('error')
+      setTestMessage(t('Base URL 需要以 http:// 或 https:// 开头'))
+      return
+    }
+    onSaveApiConfig({ apiKey: key.trim(), baseUrl: normalized, remember })
+    notify?.(t('API 设置已保存'), 'success')
+  }
+
+  const test = async () => {
+    setTestState('loading')
+    setTestMessage(t('正在连接 DeepSeek API…'))
+    try {
+      const models = await testConnection({ apiKey: key.trim(), baseUrl })
+      const names = models.map((model) => model.id).filter(Boolean)
+      setTestState('success')
+      setTestMessage(names.length ? `连接成功：${names.slice(0, 4).join('、')}` : '连接成功，API Key 有效')
+    } catch (error) {
+      setTestState('error')
+      setTestMessage(error.message || '连接失败，请检查网络与配置')
+    }
+  }
+
+  const chooseTheme = (id) => {
+    setMode(id)
+    if (id === 'custom' && !customImage) backgroundRef.current?.click()
+  }
+
+  const uploadBackground = async (file) => {
+    if (!file) return
+    setUploadingImage(true)
+    try {
+      await setCustomImage(file)
+      notify?.(t('背景图已应用'), 'success')
+    } catch (error) {
+      notify?.(error.message || t('背景图处理失败'), 'error')
+    } finally {
+      setUploadingImage(false)
+    }
+  }
+
+  const refreshNative = (delay = 800) => {
+    later(() => {
+      try { setNative(getNativeStatus()) } catch { /* ignore */ }
+      setNativeBusy('')
+    }, delay)
+  }
+
+  const runNativeAction = (kind) => {
+    if (!nativeReady) {
+      notify?.(t('仅在 Android 安装版可用'), 'info')
+      return
+    }
+    if (nativeBusy) return
+    setNativeBusy(kind)
+    try {
+      if (kind === 'storage') requestStorageAccess()
+      else if (kind === 'shizuku') requestShizuku()
+      else checkRoot()
+      notify?.(t('已发起授权请求，请在系统弹窗中确认'), 'info')
+      refreshNative(900)
+    } catch {
+      setNativeBusy('')
+      notify?.(t('操作失败，当前环境不可用'), 'error')
+    }
+  }
+
+  const loadSnapshot = () => {
+    if (!nativeReady) {
+      notify?.(t('仅在 Android 安装版可用'), 'info')
+      return
+    }
+    if (snapshotState === 'loading') return
+    setSnapshotState('loading')
+    setSnapshotError('')
+    later(() => {
+      try {
+        const data = getDeviceSnapshot()
+        if (data && data.ok) {
+          setSnapshot(data)
+          setSnapshotState('ready')
+        } else {
+          setSnapshot(null)
+          setSnapshotState('error')
+          setSnapshotError(t('未能读取设备信息，请确认已授权 Shizuku / Root，且当前为 Android 安装版。'))
+        }
+      } catch {
+        setSnapshot(null)
+        setSnapshotState('error')
+        setSnapshotError(t('未能读取设备信息，请确认已授权 Shizuku / Root，且当前为 Android 安装版。'))
+      }
+    }, 40)
+  }
+
+  const closePreview = () => setPreview(null)
+
+  const openWorkspaceItem = (file) => {
+    if (!file || file.isDir) return
+    const kind = workFileKind(file.name)
+    if (kind === 'image') {
+      notify?.(t('图片请用系统文件管理器打开'), 'info')
+      return
+    }
+    if (kind === 'video') {
+      notify?.(t('视频请用系统文件管理器打开'), 'info')
+      return
+    }
+    if (!isPreviewableWorkFile(file.name)) {
+      notify?.(t('该文件暂不支持预览，请用系统文件管理器打开'), 'info')
+      return
+    }
+    setPreview({ open: true, name: file.name, path: file.path, loading: true, content: '', error: '' })
+    later(() => {
+      try {
+        const result = readWorkspaceFile(file.path)
+        setPreview((current) => {
+          if (!current || current.path !== file.path) return current
+          if (result?.ok) return { ...current, loading: false, content: result.content || '' }
+          return { ...current, loading: false, error: result?.error || t('读取失败') }
+        })
+      } catch {
+        setPreview((current) => (current && current.path === file.path ? { ...current, loading: false, error: t('读取失败') } : current))
+      }
+    }, 30)
+  }
+
+  const copyWorkspaceContent = async () => {
+    if (!preview?.content) return
+    try {
+      await navigator.clipboard.writeText(preview.content)
+      notify?.(t('内容已复制'), 'success')
+    } catch {
+      notify?.(t('复制失败，请手动选择文字复制'), 'error')
+    }
+  }
+
+  const deleteWorkspaceItem = (file) => {
+    if (!file) return
+    if (!window.confirm(t('删除「{name}」？此操作不可撤销。', { name: file.name }))) return
+    try {
+      const result = removeWorkspaceFile(file.path)
+      if (result?.ok) {
+        if (preview?.path === file.path) setPreview(null)
+        notify?.(t('文件已删除'), 'success')
+        loadWorkspace()
+      } else {
+        notify?.(result?.error === 'NO_BRIDGE' ? t('仅在 Android 安装版可用') : (result?.error || t('删除失败')), 'error')
+      }
+    } catch {
+      notify?.(t('删除失败'), 'error')
+    }
+  }
+
+  const openWorkspaceDir = () => {
+    if (!nativeReady) {
+      notify?.(t('仅在 Android 安装版可用'), 'info')
+      return
+    }
+    try {
+      if (!openAppDir()) notify?.(t('当前环境无法打开目录'), 'error')
+    } catch {
+      notify?.(t('当前环境无法打开目录'), 'error')
+    }
+  }
+
+  const workspacePath = nativeReady
+    ? (workspace.root || appDirPath() || '—')
+    : t('浏览器沙盒')
+
+  const themeOptions = THEME_OPTIONS.map((option) => {
+    const Icon = THEME_ICONS[option.id] || Sun
+    return {
+      id: option.id,
+      label: t(option.label),
+      icon: <Icon size={13} strokeWidth={1.6} />,
+    }
+  })
+
+  const languageOptions = LANGUAGES.map((item) => ({ id: item.id, label: item.label }))
+
+  const nativeItems = [
+    { key: 'storage', label: t('文件访问'), value: Boolean(native.storage), on: t('已授权'), off: t('受限') },
+    { key: 'shizuku', label: 'Shizuku', value: Boolean(native.shizuku), on: t('已授权'), off: t('未授权') },
+    { key: 'root', label: 'Root', value: Boolean(native.root), on: t('已授权'), off: t('未授权') },
+  ]
+
+  const battery = snapshot?.battery || {}
+  const storage = snapshot?.storage || {}
+  const snapshotRows = snapshot ? [
+    [t('机型'), [snapshot.brand, snapshot.model].filter(Boolean).join(' ') || t('未知')],
+    [
+      t('Android 版本'),
+      `${snapshot.release || '—'}${snapshot.sdk ? ` · SDK ${snapshot.sdk}` : ''}`,
+    ],
+    [t('系统通道'), snapshot.shell || t('未知')],
+    [
+      t('电量'),
+      battery.percent >= 0
+        ? `${battery.percent}%${battery.statusText ? ` · ${battery.statusText}` : ''}${Number.isFinite(battery.temperatureC) ? ` · ${battery.temperatureC}°C` : ''}`
+        : t('未知'),
+    ],
+    [
+      t('存储'),
+      storage.totalBytes > 0
+        ? `${formatGb(storage.usedBytes)} / ${formatGb(storage.totalBytes)}`
+        : t('未知'),
+    ],
+  ] : []
+
+  return (
+    <section className="settings-page" aria-label="设置">
+      <header className="settings-header">
+        <button type="button" className="icon-button" onClick={onClose} aria-label={t('返回')}>
+          <ArrowLeft size={21} strokeWidth={1.6} />
+        </button>
+        <h1>{t('设置')}</h1>
+        <span className="settings-brand">DeepSleep</span>
+      </header>
+
+      <div className="settings-scroll">
+        <input
+          ref={avatarInputRef}
+          type="file"
+          accept="image/*"
+          className="hidden"
+          onChange={handleAvatarPick}
+        />
+        <button type="button" className="settings-account" onClick={() => document.getElementById('settings-api')?.scrollIntoView({ behavior: 'smooth', block: 'start' })}>
+          <span
+            className="avatar settings-avatar"
+            role="button"
+            tabIndex={0}
+            title={t('更换头像')}
+            onClick={(event) => { event.stopPropagation(); avatarInputRef.current?.click() }}
+            onKeyDown={(event) => { if (event.key === 'Enter') { event.stopPropagation(); avatarInputRef.current?.click() } }}
+          >
+            {avatar ? <img src={avatar} alt="" /> : 'D'}
+            <span className="settings-avatar-edit">{t('换')}</span>
+          </span>
+          <div className="min-w-0 flex-1 text-left">
+            <div className="text-[14px] font-medium text-[var(--text-primary)]">{t('本地账号')}</div>
+            <div className="mt-[2px] text-[10px] text-[var(--text-muted)]">
+              {apiConfig.apiKey ? t('DeepSeek API 已连接 · 数据仅保存在本机') : t('尚未配置 API Key')}
+            </div>
+          </div>
+          <ChevronRight size={16} className="text-[var(--text-muted)]" />
+        </button>
+
+        <section className="settings-section" id="settings-api">
+          <div className="settings-label"><KeyRound size={13} />{t('DeepSeek API')}</div>
+          <div className="setting-field">
+            <label>{t('API Key')}</label>
+            <div className="text-field">
+              <LockKeyhole size={13} className="text-[var(--text-muted)]" />
+              <input
+                type={showKey ? 'text' : 'password'}
+                value={key}
+                onChange={(event) => setKey(event.target.value)}
+                placeholder="sk-..."
+                autoComplete="off"
+                spellCheck={false}
+                aria-label="DeepSeek API Key"
+              />
+              <button type="button" className="field-action" onClick={() => setShowKey((value) => !value)} aria-label={showKey ? '隐藏 Key' : '显示 Key'}>
+                {showKey ? <EyeOff size={14} /> : <Eye size={14} />}
+              </button>
+            </div>
+          </div>
+          <div className="setting-field mt-3">
+            <label>{t('Base URL')}</label>
+            <div className="text-field">
+              <Wifi size={13} className="text-[var(--text-muted)]" />
+              <input value={baseUrl} onChange={(event) => setBaseUrl(event.target.value)} spellCheck={false} aria-label="API Base URL" />
+            </div>
+          </div>
+          <label className="settings-check mt-3">
+            <span className={cn('settings-checkbox', remember && 'is-checked')}>{remember && <Check size={9} />}</span>
+            <input type="checkbox" className="hidden" checked={remember} onChange={(event) => setRemember(event.target.checked)} />
+            {t('在此浏览器中记住 API Key')}
+          </label>
+          <div className="mt-3 flex items-center gap-2">
+            <button type="button" className="settings-button" onClick={test} disabled={testState === 'loading'}>
+              {testState === 'loading' ? <Loader2 size={12} className="animate-spin" /> : <Wifi size={12} />}
+              {t('验证连接')}
+            </button>
+            <button type="button" className="settings-button is-primary" onClick={save}>{t('保存')}</button>
+          </div>
+          <StatusLine status={testState} text={testMessage} />
+          <div className="settings-note"><ShieldCheck size={11} />{t('Key 仅保存在浏览器 localStorage，不经过中间服务器。')}</div>
+        </section>
+
+        <section className="settings-section">
+          <div className="settings-label"><Sun size={13} />{t('外观')}</div>
+          <SegmentedControl
+            options={themeOptions}
+            value={mode}
+            onChange={chooseTheme}
+            size="sm"
+            ariaLabel={t('外观')}
+          />
+          <div className="settings-glass-row">
+            <div className="settings-glass-head">
+              <span>{t('液态玻璃模糊')}</span>
+              <em>{glassBlur <= 0 ? t('已关闭') : `${glassBlur}px`}</em>
+            </div>
+            <input
+              type="range"
+              min={GLASS_MIN}
+              max={GLASS_MAX}
+              step="1"
+              value={glassBlur}
+              aria-label={t('液态玻璃模糊')}
+              onChange={(event) => {
+                const next = applyGlassBlur(event.target.value)
+                setGlassBlur(next)
+              }}
+            />
+            <p className="settings-glass-hint">
+              {t('数值越大越通透，降噪越好；手机发烫或掉帧时调到 8 以下，或直接关掉最省电。')}
+            </p>
+          </div>
+          {mode === 'custom' && (
+            <div className="settings-background-row">
+              <div className="settings-background-thumb" />
+              <div className="min-w-0 flex-1">
+                <div>{customImage ? t('自定义背景已启用') : t('尚未选择背景图')}</div>
+                <span>{t('会自动压缩后保存在本机')}</span>
+              </div>
+              <button type="button" onClick={() => backgroundRef.current?.click()}>
+                {uploadingImage ? <Loader2 size={12} className="animate-spin" /> : <UploadCloud size={12} />}
+                {customImage ? t('更换') : t('上传')}
+              </button>
+              {customImage && (
+                <button type="button" className="settings-icon-action" title={t('移除背景')} onClick={clearCustomImage}>
+                  <X size={13} />
+                </button>
+              )}
+            </div>
+          )}
+        </section>
+
+        <section className="settings-section">
+          <div className="settings-label"><ShieldCheck size={13} />{t('设备能力')}</div>
+          <div className="settings-native-grid">
+            {nativeItems.map((item) => (
+              <div key={item.key} className={cn('settings-native-item', item.value ? 'is-on' : 'is-off')}>
+                <span>{item.label}</span>
+                <strong>
+                  <i className="settings-native-dot" aria-hidden="true" />
+                  {item.value ? item.on : item.off}
+                </strong>
+              </div>
+            ))}
+          </div>
+          <div className="settings-native-actions">
+            <button
+              type="button"
+              disabled={!nativeReady || Boolean(nativeBusy)}
+              onClick={() => runNativeAction('storage')}
+              aria-busy={nativeBusy === 'storage'}
+            >
+              {nativeBusy === 'storage' ? <Loader2 size={11} className="animate-spin" /> : <ShieldCheck size={11} />}
+              {t('请求文件访问')}
+            </button>
+            <button
+              type="button"
+              disabled={!nativeReady || Boolean(nativeBusy)}
+              onClick={() => runNativeAction('shizuku')}
+              aria-busy={nativeBusy === 'shizuku'}
+            >
+              {nativeBusy === 'shizuku' ? <Loader2 size={11} className="animate-spin" /> : <RefreshCw size={11} />}
+              {t('请求 Shizuku')}
+            </button>
+            <button
+              type="button"
+              disabled={!nativeReady}
+              onClick={() => {
+                if (!openShizukuApp()) {
+                  notify(t('没有检测到 Shizuku，请先安装 Shizuku 并启动它'), 'error', 4200)
+                  return
+                }
+                notify(t('已打开 Shizuku，把「授权给 DeepSleep」打开后回来点请求授权'), 'info', 5000)
+              }}
+            >
+              <ExternalLink size={11} />
+              {t('打开 Shizuku')}
+            </button>
+            <button
+              type="button"
+              disabled={!nativeReady || Boolean(nativeBusy)}
+              onClick={() => runNativeAction('root')}
+              aria-busy={nativeBusy === 'root'}
+            >
+              {nativeBusy === 'root' ? <Loader2 size={11} className="animate-spin" /> : <KeyRound size={11} />}
+              {t('检查 Root')}
+            </button>
+          </div>
+
+          <div className="settings-snapshot">
+            <div className="settings-snapshot-head">
+              <span><Activity size={12} />{t('实时设备快照')}</span>
+              <button type="button" disabled={!nativeReady || snapshotState === 'loading'} onClick={loadSnapshot}>
+                {snapshotState === 'loading' ? <Loader2 size={11} className="animate-spin" /> : <RefreshCw size={11} />}
+                {snapshotState === 'loading' ? t('读取中…') : t('读取')}
+              </button>
+            </div>
+            {!nativeReady && (
+              <p className="settings-snapshot-empty">{t('仅在 Android 安装版可用')}</p>
+            )}
+            {nativeReady && snapshotState === 'idle' && (
+              <p className="settings-snapshot-empty">{t('点击「读取」获取机型、电量与存储信息。')}</p>
+            )}
+            {nativeReady && snapshotState === 'loading' && (
+              <p className="settings-snapshot-empty">{t('正在通过 ADB shell 读取…')}</p>
+            )}
+            {snapshotState === 'error' && (
+              <p className="settings-snapshot-empty is-error">{snapshotError}</p>
+            )}
+            {snapshotState === 'ready' && snapshot && (
+              <div className="settings-snapshot-grid">
+                {snapshotRows.map(([label, value]) => (
+                  <div className="settings-snapshot-row" key={label}>
+                    <span>{label}</span>
+                    <strong>{value}</strong>
+                  </div>
+                ))}
+              </div>
+            )}
+          </div>
+
+          <div className="settings-native-unavailable">
+            {nativeReady
+              ? t('原生桥接已连接；执行命令前会再次确认。')
+              : t('Web 端只能在本机解析文件；安装 Android 版后即可申请系统能力。')}
+          </div>
+        </section>
+
+        <section className="settings-section">
+          <div className="settings-label"><Languages size={13} />{t('界面语言')}</div>
+          <SegmentedControl
+            options={languageOptions}
+            value={language}
+            onChange={setLanguage}
+            size="md"
+            ariaLabel={t('界面语言')}
+          />
+        </section>
+
+        <section className="settings-section">
+          <div className="settings-label"><Music2 size={13} />{t('音乐')}</div>
+          <button type="button" className="settings-import-row" onClick={onOpenMusic}>
+            <span className="settings-import-icon"><Music2 size={16} strokeWidth={1.5} /></span>
+            <span className="min-w-0 flex-1 text-left">
+              <strong>{t('音乐播放器')}</strong>
+              <small>{t('搜索歌曲、上传本地音乐并播放')}</small>
+            </span>
+            <ChevronRight size={15} className="text-[var(--text-muted)]" />
+          </button>
+        </section>
+
+        <section className="settings-section">
+          <div className="settings-label"><Database size={13} />{t('数据')}</div>
+          <div className="settings-data-count">
+            <span>{sessions.length} {t('个对话')}</span>
+            <span>{messageCount} {t('条消息')}</span>
+            <span>{importCount} {t('个导入')}</span>
+            {sessions[0]?.updatedAt && <span className="ml-auto">{formatShortDate(sessions[0].updatedAt)}</span>}
+          </div>
+          <button type="button" className="settings-import-row" onClick={() => importRef.current?.click()}>
+            <span className="settings-import-icon"><UploadCloud size={16} strokeWidth={1.5} /></span>
+            <span className="min-w-0 flex-1 text-left">
+              <strong>{t('导入 DeepSeek 历史 ZIP')}</strong>
+              <small>{t('官方 export_format_version 3 · 纯本地解析')}</small>
+            </span>
+            <ChevronRight size={15} className="text-[var(--text-muted)]" />
+          </button>
+          <div className="settings-danger-row">
+            <Trash2 size={13} />
+            <span>{t('清空全部本地对话')}</span>
+            {!confirmClear ? (
+              <button type="button" onClick={() => setConfirmClear(true)}>{t('清空')}</button>
+            ) : (
+              <div className="flex gap-3">
+                <button type="button" onClick={() => setConfirmClear(false)}>{t('取消')}</button>
+                <button type="button" className="text-[#d98989]" onClick={() => onClearAll()}>{t('确认')}</button>
+              </div>
+            )}
+          </div>
+        </section>
+
+        <section className="settings-section settings-workspace">
+          <div className="settings-label"><FolderOpen size={13} />{t('应用私目录 · 工作文件')}</div>
+          <div className="settings-workspace-head">
+            <div className="settings-workspace-path-wrap">
+              <span className="settings-workspace-path" title={workspacePath}>{workspacePath}</span>
+              <span className="settings-workspace-count">
+                {t('{n} 个文件', { n: workspace.files.length })}
+              </span>
+            </div>
+            <div className="settings-workspace-tools">
+              <button
+                type="button"
+                disabled={!nativeReady}
+                title={nativeReady ? t('打开目录') : t('仅在 Android 安装版可用')}
+                onClick={openWorkspaceDir}
+              >
+                <FolderOpen size={11} strokeWidth={1.7} />
+                {t('打开目录')}
+              </button>
+              <button type="button" disabled={workspace.loading} onClick={loadWorkspace}>
+                {workspace.loading
+                  ? <Loader2 size={11} className="animate-spin" />
+                  : <RefreshCw size={11} strokeWidth={1.7} />}
+                {t('刷新')}
+              </button>
+            </div>
+          </div>
+
+          {workspace.error ? (
+            <div className="settings-workspace-error">{workspace.error}</div>
+          ) : workspace.loading && !workspace.loaded ? (
+            <div className="settings-workspace-loading">
+              <Loader2 size={12} className="animate-spin" />
+              {t('正在读取工作目录…')}
+            </div>
+          ) : workspace.files.length ? (
+            <ul className="settings-workspace-list">
+              {workspace.files.map((file) => {
+                const kind = workFileKind(file.name)
+                const Icon = WORK_KIND_ICONS[kind] || File
+                return (
+                  <li className="settings-workspace-item" key={file.path}>
+                    <button type="button" className="settings-workspace-main" onClick={() => openWorkspaceItem(file)}>
+                      <span className={cn('settings-workspace-icon', `is-${kind}`)}>
+                        <Icon size={14} strokeWidth={1.6} />
+                      </span>
+                      <span className="settings-workspace-meta">
+                        <strong>{file.name}</strong>
+                        <small>{formatBytes(file.size)} · {formatWorkTime(file.modified, t)}</small>
+                      </span>
+                    </button>
+                    <button
+                      type="button"
+                      className="settings-workspace-delete"
+                      aria-label={t('删除')}
+                      onClick={() => deleteWorkspaceItem(file)}
+                    >
+                      <Trash2 size={12} strokeWidth={1.7} />
+                    </button>
+                  </li>
+                )
+              })}
+            </ul>
+          ) : (
+            <div className="settings-workspace-empty">
+              <FolderOpen size={18} strokeWidth={1.4} />
+              <span>{t('工作模式产出的文件会出现在这里')}</span>
+            </div>
+          )}
+
+          <p className="settings-workspace-note">
+            {t('工作模式生成的文件默认存在应用私有目录，卸载应用会一并删除；要长期保留请点「打开目录」导出到下载目录。')}
+          </p>
+        </section>
+
+        <GenSettings notify={notify} />
+
+        <section className="settings-section settings-about-card">
+          <div className="settings-label"><Info size={13} />{t('关于 DeepSleep')}</div>
+          <div className="settings-about-hero">
+            <span className="settings-about-mark"><BrandMark size={28} /></span>
+            <div className="min-w-0">
+              <div className="settings-about-name">
+                DeepSleep <em>v{APP_VERSION}</em>
+              </div>
+              <div className="settings-about-tagline">{t('本地优先 · 纯前端 · 数据只在本机')}</div>
+            </div>
+          </div>
+
+          <p className="settings-about-desc">
+            {t('本地优先的 DeepSeek 对话迁移与续聊客户端：纯前端实现，数据只保存在本机，支持导入官方 ZIP 导出，内置聊天 / 工作两种模式与音乐播放器。')}
+          </p>
+
+          <div className="settings-about-block is-warning">
+            <div className="settings-about-block-title">
+              <AlertTriangle size={12} />
+              {t('工作模式的局限')}
+            </div>
+            <p>
+              {t('客户端是纯前端 WebView 应用，无法真正执行本地命令、读写任意文件或运行多步 Agent 任务；工作模式只能靠提示词模拟执行过程，因此复杂自动化的效果往往「差强人意」。')}
+            </p>
+          </div>
+
+          <div className="settings-about-block is-recommend">
+            <div className="settings-about-block-title">
+              <ShieldCheck size={12} />
+              {t('推荐：真正的 Agent 环境')}
+            </div>
+            <p>
+              {t('想在桌面或官方客户端上真正跑 Agent，请使用官方 DeepSeek Harness（DSH）。想在手机上运行完整的 DSH，可以试试 DSHA —— 开源二创项目（github.com/DSH-APP/DSHA），免 ROOT、免 Termux，内置完整 Ubuntu 环境与 proroot（零 ptrace 开销），支持 AI 输出实时上屏、ADB 直连，数据本地不丢。')}
+            </p>
+            <a
+              className="settings-about-link"
+              href={DSHA_URL}
+              target="_blank"
+              rel="noopener noreferrer"
+            >
+              <Github size={13} />
+              <span>github.com/DSH-APP/DSHA</span>
+              <ExternalLink size={11} />
+            </a>
+            <p className="settings-about-peer">{t('非官方二创，但我们也在参与开发。')}</p>
+          </div>
+
+          <div className="settings-about-block is-contact">
+            <div className="settings-about-block-title">
+              <MessageCircle size={12} />
+              {t('反馈与共建')}
+            </div>
+            <p>{t('用着有问题、想要新功能，或者想一起写代码，都可以直接来找我们。')}</p>
+            <div className="settings-about-actions">
+              <button type="button" className="settings-about-action" onClick={() => handleJoinGroup()}>
+                <Users size={13} />
+                <span>{t('加入 QQ 群')}</span>
+                <em>{QQ_GROUP}</em>
+              </button>
+              <button type="button" className="settings-about-action" onClick={() => handleAddFriend()}>
+                <UserPlus size={13} />
+                <span>{t('加开发者好友')}</span>
+                <em>{QQ_DEVELOPER}</em>
+              </button>
+            </div>
+          </div>
+
+          <div className="settings-about-license">
+            <span className="settings-about-license-tag">MIT</span>
+            <span>
+              {t('本项目遵循 MIT 开源协议：可以自由使用、修改和分发，保留版权声明即可。')}
+            </span>
+            <a className="settings-about-link is-inline" href="https://opensource.org/license/mit" target="_blank" rel="noopener noreferrer">
+              {t('协议原文')}
+              <ExternalLink size={10} />
+            </a>
+          </div>
+
+          <div className="settings-about-foot">
+            <span>{t('版本')} {APP_VERSION}</span>
+            <span>{t('本项目与 DeepSeek 官方无关。')}</span>
+          </div>
+        </section>
+        <div className="settings-bottom-space" />
+      </div>
+
+      {preview?.open && (
+        <div
+          className="settings-file-backdrop"
+          onClick={(event) => { if (event.target === event.currentTarget) closePreview() }}
+        >
+          <section className="settings-file-drawer" role="dialog" aria-modal="true" aria-label={preview.name}>
+            <header className="settings-file-drawer-head">
+              <span className="settings-file-drawer-title" title={preview.name}>{preview.name}</span>
+              <div className="settings-file-drawer-actions">
+                <button
+                  type="button"
+                  disabled={preview.loading || Boolean(preview.error) || !preview.content}
+                  onClick={copyWorkspaceContent}
+                >
+                  <Copy size={12} strokeWidth={1.7} />
+                  {t('复制内容')}
+                </button>
+                <button type="button" className="is-icon" aria-label={t('关闭')} onClick={closePreview}>
+                  <X size={15} />
+                </button>
+              </div>
+            </header>
+            <div className="settings-file-drawer-body">
+              {preview.loading ? (
+                <div className="settings-file-drawer-state">
+                  <Loader2 size={14} className="animate-spin" />
+                  {t('正在读取…')}
+                </div>
+              ) : preview.error ? (
+                <div className="settings-file-drawer-state is-error">{preview.error}</div>
+              ) : (
+                <pre>{preview.content || t('（空文件）')}</pre>
+              )}
+            </div>
+          </section>
+        </div>
+      )}
+
+      <input
+        ref={importRef}
+        type="file"
+        accept=".zip,.json,application/zip,application/json"
+        className="hidden"
+        onChange={(event) => {
+          const file = event.target.files?.[0]
+          event.target.value = ''
+          if (file) onImportFile(file)
+        }}
+      />
+      <input
+        ref={backgroundRef}
+        type="file"
+        accept="image/jpeg,image/png,image/webp,image/avif"
+        className="hidden"
+        onChange={(event) => {
+          uploadBackground(event.target.files?.[0])
+          event.target.value = ''
+        }}
+      />
+    </section>
+  )
+}

@@ -1,0 +1,242 @@
+/* ==========================================================================
+   Liquid glass composer
+   - 单层 backdrop-filter（18px），其余全是渐变 / 伪元素，避免大面积重绘
+   - 顶部内高光 + 边缘折射渐变（聚焦时滑动）+ 轻微放大与光晕
+   - 高光扫过只用 transform；prefers-reduced-motion 时全部关闭
+   ========================================================================== */
+
+.composer-dock .composer-glow {
+  --glow-radius: 24px;
+}
+
+.composer-dock .composer-glow > .glow-inner {
+  position: relative;
+  isolation: isolate;
+  overflow: hidden;
+  border-radius: calc(var(--glow-radius) - 1px);
+  background:
+    linear-gradient(180deg, rgba(255, 255, 255, 0.16), rgba(255, 255, 255, 0) 30%),
+    linear-gradient(145deg, rgba(255, 255, 255, 0.1), rgba(255, 255, 255, 0.015) 46%, rgba(255, 255, 255, 0.055)),
+    var(--composer-bg, rgba(35, 35, 38, 0.82));
+  backdrop-filter: blur(var(--ds-glass-blur, 18px)) saturate(168%) brightness(1.03) !important;
+  -webkit-backdrop-filter: blur(var(--ds-glass-blur, 18px)) saturate(168%) brightness(1.03) !important;
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.3),
+    inset 0 12px 22px -22px rgba(255, 255, 255, 0.5),
+    inset 0 0 0 1px rgba(255, 255, 255, 0.075),
+    inset 0 -1px 0 rgba(255, 255, 255, 0.055),
+    0 18px 44px -22px rgba(0, 0, 0, 0.52);
+  transform-origin: 50% 100%;
+  transition:
+    transform 0.34s var(--ds-liquid, cubic-bezier(0.32, 1.42, 0.42, 1)),
+    box-shadow 0.36s var(--ds-out, cubic-bezier(0.22, 1, 0.36, 1));
+}
+
+html[data-theme="light"] .composer-dock .composer-glow > .glow-inner {
+  background:
+    linear-gradient(180deg, rgba(255, 255, 255, 0.95), rgba(255, 255, 255, 0.55) 32%, rgba(255, 255, 255, 0.34)),
+    var(--composer-bg, rgba(255, 255, 255, 0.63));
+  backdrop-filter: blur(var(--ds-glass-blur, 18px)) saturate(172%) brightness(1.02) !important;
+  -webkit-backdrop-filter: blur(var(--ds-glass-blur, 18px)) saturate(172%) brightness(1.02) !important;
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 1),
+    inset 0 12px 22px -22px rgba(255, 255, 255, 0.9),
+    inset 0 0 0 1px rgba(255, 255, 255, 0.78),
+    inset 0 -1px 0 rgba(255, 255, 255, 0.7),
+    0 16px 40px -22px rgba(42, 55, 88, 0.28);
+}
+
+/* 聚焦：轻微放大 + 光晕，不改变布局。 */
+.composer-dock .composer-glow.is-focused > .glow-inner {
+  transform: translateY(-1px) scale(1.006);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.42),
+    inset 0 12px 24px -20px rgba(255, 255, 255, 0.6),
+    inset 0 0 0 1px rgba(255, 255, 255, 0.12),
+    inset 0 -1px 0 rgba(255, 255, 255, 0.08),
+    0 0 0 1px rgba(112, 140, 255, 0.12),
+    0 20px 48px -22px rgba(30, 55, 160, 0.42),
+    0 0 30px -10px rgba(105, 135, 255, 0.32);
+}
+
+html[data-theme="light"] .composer-dock .composer-glow.is-focused > .glow-inner {
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 1),
+    inset 0 12px 24px -20px rgba(255, 255, 255, 0.95),
+    inset 0 0 0 1px rgba(255, 255, 255, 0.92),
+    0 0 0 1px rgba(77, 107, 254, 0.16),
+    0 18px 42px -20px rgba(60, 88, 200, 0.26),
+    0 0 26px -10px rgba(99, 130, 255, 0.3);
+}
+
+/* 顶沿高光：一条细而亮的折射线。 */
+.composer-dock .composer-glow > .glow-inner::before {
+  left: 4%;
+  right: 4%;
+  height: 1.5px;
+  opacity: 0.92;
+  background: linear-gradient(
+    90deg,
+    transparent,
+    rgba(255, 255, 255, 0.82) 18%,
+    rgba(196, 216, 255, 0.6) 50%,
+    rgba(255, 255, 255, 0.72) 82%,
+    transparent
+  );
+}
+
+/* 玻璃内部折射层：渐变遮罩，聚焦时从左侧滑入。 */
+.composer-liquid {
+  position: absolute;
+  inset: 0;
+  z-index: 0;
+  overflow: hidden;
+  border-radius: inherit;
+  pointer-events: none;
+}
+
+.composer-liquid-refract {
+  position: absolute;
+  inset: -2px;
+  border-radius: inherit;
+  background:
+    linear-gradient(
+      104deg,
+      transparent 6%,
+      rgba(255, 255, 255, 0.18) 22%,
+      rgba(255, 255, 255, 0) 40%,
+      rgba(155, 185, 255, 0.1) 62%,
+      transparent 82%
+    ),
+    radial-gradient(120% 62% at 50% 118%, rgba(120, 150, 255, 0.14), transparent 70%);
+  -webkit-mask-image: linear-gradient(
+    180deg,
+    #000 0%,
+    rgba(0, 0, 0, 0.62) 24%,
+    transparent 47%,
+    transparent 72%,
+    rgba(0, 0, 0, 0.5) 100%
+  );
+  mask-image: linear-gradient(
+    180deg,
+    #000 0%,
+    rgba(0, 0, 0, 0.62) 24%,
+    transparent 47%,
+    transparent 72%,
+    rgba(0, 0, 0, 0.5) 100%
+  );
+  opacity: 0.5;
+  transform: translate3d(-10%, 0, 0);
+  transition:
+    opacity 0.4s var(--ds-out, cubic-bezier(0.22, 1, 0.36, 1)),
+    transform 0.62s var(--ds-liquid, cubic-bezier(0.32, 1.42, 0.42, 1));
+}
+
+.composer-glow.is-focused .composer-liquid-refract {
+  opacity: 0.95;
+  transform: translate3d(0, 0, 0);
+}
+
+/* 缓慢扫过的高光带：只用 transform，不改尺寸。 */
+.composer-liquid-sheen {
+  position: absolute;
+  top: -10%;
+  bottom: -10%;
+  left: -48%;
+  width: 38%;
+  background: linear-gradient(
+    100deg,
+    transparent,
+    rgba(255, 255, 255, 0.12) 42%,
+    rgba(255, 255, 255, 0.03) 60%,
+    transparent
+  );
+  transform: translate3d(0, 0, 0) skewX(-14deg);
+  animation: composer-liquid-sweep 8.5s var(--ds-out, cubic-bezier(0.22, 1, 0.36, 1)) infinite;
+  pointer-events: none;
+}
+
+@keyframes composer-liquid-sweep {
+  0%,
+  56% {
+    transform: translate3d(0, 0, 0) skewX(-14deg);
+  }
+  84%,
+  100% {
+    transform: translate3d(430%, 0, 0) skewX(-14deg);
+  }
+}
+
+/* 发送按钮的液体回弹。 */
+.composer-dock .send-button.is-liquid {
+  position: relative;
+  overflow: hidden;
+  border-radius: 10px;
+  background:
+    radial-gradient(circle at 30% 18%, rgba(255, 255, 255, 0.34), transparent 46%),
+    linear-gradient(150deg, #7893ff, #4d6bfe 54%, #3450e3);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.45),
+    inset 0 -2px 4px rgba(0, 0, 0, 0.18),
+    0 6px 16px -8px rgba(77, 107, 254, 0.78);
+  transition:
+    transform 0.34s var(--ds-liquid, cubic-bezier(0.32, 1.42, 0.42, 1)),
+    box-shadow 0.3s var(--ds-out, cubic-bezier(0.22, 1, 0.36, 1)),
+    filter 0.3s var(--ds-out, cubic-bezier(0.22, 1, 0.36, 1));
+}
+
+.composer-dock .send-button.is-liquid::before {
+  content: "";
+  position: absolute;
+  top: 8%;
+  right: 18%;
+  left: 18%;
+  height: 44%;
+  border-radius: 999px;
+  background: linear-gradient(180deg, rgba(255, 255, 255, 0.55), transparent);
+  opacity: 0.72;
+  pointer-events: none;
+}
+
+.composer-dock .send-button.is-liquid:active {
+  transform: scale(0.84);
+  filter: brightness(1.06);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.3),
+    inset 0 2px 6px rgba(12, 22, 70, 0.22),
+    0 3px 10px -6px rgba(77, 107, 254, 0.7);
+}
+
+.composer-dock .send-button.is-liquid:disabled {
+  transform: none;
+  filter: saturate(0.6);
+}
+
+/* 聚焦时环状描边稍亮，但不加动画时长。 */
+.composer-dock .composer-glow.is-focused::before {
+  opacity: 0.86;
+}
+
+@media (max-width: 380px) {
+  .composer-dock .composer-glow > .glow-inner {
+    backdrop-filter: blur(var(--ds-glass-blur, 16px)) saturate(160%) brightness(1.03) !important;
+    -webkit-backdrop-filter: blur(var(--ds-glass-blur, 16px)) saturate(160%) brightness(1.03) !important;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .composer-dock .composer-glow > .glow-inner,
+  .composer-liquid-refract,
+  .composer-dock .send-button.is-liquid {
+    transition-duration: 0.01ms !important;
+  }
+
+  .composer-liquid-sheen {
+    animation: none !important;
+    opacity: 0.35;
+  }
+
+  .composer-glow.is-focused .composer-liquid-refract {
+    transform: translate3d(0, 0, 0);
+  }
+}

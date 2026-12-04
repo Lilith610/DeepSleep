@@ -1,0 +1,287 @@
+/** Android WebView bridge 的轻量封装；普通浏览器中全部安全降级。 */
+export function hasNativeBridge() {
+  return typeof window !== 'undefined' && Boolean(window.DeepSleepAndroid?.isAvailable?.())
+}
+
+export function getNativeStatus() {
+  if (!hasNativeBridge()) return { available: false, root: false, shizuku: false, storage: false }
+  try {
+    return { available: true, ...JSON.parse(window.DeepSleepAndroid.getStatus()) }
+  } catch {
+    return { available: true, root: false, shizuku: false, storage: false }
+  }
+}
+
+export function requestStorageAccess() {
+  if (!hasNativeBridge()) return false
+  window.DeepSleepAndroid.requestStorageAccess()
+  return true
+}
+
+export function requestShizuku() {
+  if (!hasNativeBridge()) return false
+  window.DeepSleepAndroid.requestShizuku()
+  return true
+}
+
+export function checkRoot() {
+  if (!hasNativeBridge()) return false
+  window.DeepSleepAndroid.checkRoot()
+  return true
+}
+
+export function runNativeCommand(command, useRoot = false) {
+  if (!hasNativeBridge()) return false
+  window.DeepSleepAndroid.runCommand(command, useRoot)
+  return true
+}
+
+
+/**
+ * 通过 Android 的 ADB shell（Shizuku 服务）读取实时设备快照。
+ * 浏览器环境返回 null，由调用方降级。
+ */
+export function getDeviceSnapshot() {
+  if (!hasNativeBridge() || typeof window.DeepSleepAndroid?.getDeviceSnapshot !== 'function') return null
+  try {
+    const snapshot = JSON.parse(window.DeepSleepAndroid.getDeviceSnapshot())
+    return snapshot?.ok ? snapshot : null
+  } catch {
+    return null
+  }
+}
+
+/* ------------------------- 应用私目录（工作区） ------------------------- */
+
+function safeParse(raw) {
+  try { return JSON.parse(raw) } catch { return { ok: false, error: '原生返回数据无法解析' } }
+}
+
+/** 私目录下的文件列表：{ ok, root, files: [{name, path, size, modified, isDir}] } */
+export function listAppFiles() {
+  if (typeof window.DeepSleepAndroid?.listAppFiles !== 'function') {
+    return { ok: false, error: 'NO_BRIDGE', files: [], root: '' }
+  }
+  try { return safeParse(window.DeepSleepAndroid.listAppFiles()) }
+  catch (error) { return { ok: false, error: error.message, files: [], root: '' } }
+}
+
+export function readAppFile(path) {
+  if (typeof window.DeepSleepAndroid?.readAppFile !== 'function') return { ok: false, error: 'NO_BRIDGE' }
+  try { return safeParse(window.DeepSleepAndroid.readAppFile(path)) }
+  catch (error) { return { ok: false, error: error.message } }
+}
+
+export function writeAppFile(path, content) {
+  if (typeof window.DeepSleepAndroid?.writeAppFile !== 'function') return { ok: false, error: 'NO_BRIDGE' }
+  try { return safeParse(window.DeepSleepAndroid.writeAppFile(path, content)) }
+  catch (error) { return { ok: false, error: error.message } }
+}
+
+export function deleteAppFile(path) {
+  if (typeof window.DeepSleepAndroid?.deleteAppFile !== 'function') return { ok: false, error: 'NO_BRIDGE' }
+  try { return safeParse(window.DeepSleepAndroid.deleteAppFile(path)) }
+  catch (error) { return { ok: false, error: error.message } }
+}
+
+/** 在系统文件管理器里打开工作目录（会先导出到 下载/DeepSleep-Workspace）。 */
+export function openAppDir() {
+  if (typeof window.DeepSleepAndroid?.openAppDir !== 'function') return false
+  window.DeepSleepAndroid.openAppDir()
+  return true
+}
+
+export function exportAppDir() {
+  if (typeof window.DeepSleepAndroid?.exportAppDir !== 'function') return false
+  window.DeepSleepAndroid.exportAppDir()
+  return true
+}
+
+export function appDirPath() {
+  try { return window.DeepSleepAndroid?.appDirPath?.() || '' } catch { return '' }
+}
+
+/* ---------------------------- 系统分享 / 保存 ---------------------------- */
+
+export function shareTextNative(text) {
+  if (typeof window.DeepSleepAndroid?.shareText !== 'function') return false
+  try { window.DeepSleepAndroid.shareText(text); return true } catch { return false }
+}
+
+/** base64 不带 data: 前缀 */
+export function shareImageNative(base64, fileName) {
+  if (typeof window.DeepSleepAndroid?.shareImage !== 'function') return false
+  try { window.DeepSleepAndroid.shareImage(base64, fileName); return true } catch { return false }
+}
+
+/** 存到 下载/DeepSleep，返回 { ok, path } */
+export function saveToDownloads(base64, fileName, mime) {
+  if (typeof window.DeepSleepAndroid?.saveToDownloads !== 'function') return { ok: false, error: 'NO_BRIDGE' }
+  try { return safeParse(window.DeepSleepAndroid.saveToDownloads(base64, fileName, mime)) }
+  catch (error) { return { ok: false, error: error.message } }
+}
+
+/* ---------------------- 原生事件总线（语音/命令结果） ---------------------- */
+
+const nativeListeners = new Set()
+
+function installDispatcher() {
+  if (typeof window === 'undefined') return
+  if (window.__dsNativeBusInstalled) return
+  const previous = window.DeepSleepNativeEvent
+  window.DeepSleepNativeEvent = (payload) => {
+    nativeListeners.forEach((listener) => {
+      try { listener(payload) } catch { /* 单个监听器出错不影响其它 */ }
+    })
+    try { previous?.(payload) } catch { /* ignore */ }
+  }
+  window.__dsNativeBusInstalled = true
+}
+
+installDispatcher()
+
+export function onNativeEvent(listener) {
+  nativeListeners.add(listener)
+  return () => nativeListeners.delete(listener)
+}
+
+/* ---------------------------- 语音输入 / 朗读 ---------------------------- */
+
+export function startVoiceInput() {
+  if (typeof window.DeepSleepAndroid?.startVoiceInput !== 'function') return false
+  try { return window.DeepSleepAndroid.startVoiceInput() } catch { return false }
+}
+
+export function stopVoiceInput() {
+  try { window.DeepSleepAndroid?.stopVoiceInput?.() } catch { /* ignore */ }
+}
+
+/** 朗读：优先原生 TTS（可传音高/语速），其次浏览器 speechSynthesis。返回是否成功。 */
+export function speakText(text, options = {}) {
+  if (!text) return false
+  const pitch = Number(options.pitch) > 0 ? Number(options.pitch) : 1
+  const rate = Number(options.rate) > 0 ? Number(options.rate) : 1
+  if (typeof window.DeepSleepAndroid?.speakWith === 'function') {
+    try {
+      const ok = window.DeepSleepAndroid.speakWith(text, pitch, rate)
+      if (ok) return true
+    } catch { /* 落到浏览器方案 */ }
+  } else if (typeof window.DeepSleepAndroid?.speak === 'function') {
+    try {
+      const ok = window.DeepSleepAndroid.speak(text)
+      if (ok) return true
+    } catch { /* 落到浏览器方案 */ }
+  }
+  try {
+    if (!window.speechSynthesis) return false
+    const synth = window.speechSynthesis
+    synth.cancel()
+    const utterance = new SpeechSynthesisUtterance(text)
+    utterance.lang = 'zh-CN'
+    utterance.pitch = pitch
+    utterance.rate = rate
+    const voices = synth.getVoices?.() || []
+    const zh = voices.filter((voice) => /^zh/i.test(voice.lang || ''))
+    if (zh.length) {
+      const name = options.prefer === 'male' ? /male|yunxi|kangkang|liang/i : /female|xiaoxiao|huihui|ting|yaoyao|mei/i
+      utterance.voice = zh.find((voice) => name.test(voice.name || '')) || zh[0]
+    }
+    synth.speak(utterance)
+    return true
+  } catch {
+    return false
+  }
+}
+
+export function stopSpeaking() {
+  try { window.DeepSleepAndroid?.stopSpeaking?.() } catch { /* ignore */ }
+  try { window.speechSynthesis?.cancel() } catch { /* ignore */ }
+}
+
+/* ------------------------------ Shizuku 状态 ------------------------------ */
+
+export function openShizukuApp() {
+  if (typeof window.DeepSleepAndroid?.openShizukuApp !== 'function') return false
+  try { return Boolean(window.DeepSleepAndroid.openShizukuApp()) } catch { return false }
+}
+
+export function shizukuState() {
+  if (typeof window.DeepSleepAndroid?.shizukuState !== 'function') {
+    return { installed: false, running: false, granted: false, uid: -1 }
+  }
+  try { return JSON.parse(window.DeepSleepAndroid.shizukuState()) } catch {
+    return { installed: false, running: false, granted: false, uid: -1 }
+  }
+}
+
+/* --------------------------- Agent 工具调用 --------------------------- */
+
+const pendingToolCalls = new Map()
+
+// tool-result 事件统一在这里分发（事件总线只装一次）。
+onNativeEvent((payload) => {
+  if (payload?.type !== 'tool-result') return
+  const pending = pendingToolCalls.get(payload.id)
+  if (!pending) return
+  pendingToolCalls.delete(payload.id)
+  pending.resolve({
+    code: Number(payload.code ?? -1),
+    stdout: payload.stdout || '',
+    stderr: payload.stderr || '',
+    elapsed: Number(payload.elapsed) || 0,
+  })
+})
+
+function newCallId() {
+  return `tool-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`
+}
+
+function waitToolCall(invoke, timeout = 70000) {
+  return new Promise((resolve) => {
+    const id = newCallId()
+    const timer = setTimeout(() => {
+      pendingToolCalls.delete(id)
+      resolve({ code: -1, stdout: '', stderr: '工具执行超时（70 秒）', elapsed: timeout })
+    }, timeout)
+    pendingToolCalls.set(id, {
+      resolve: (value) => {
+        clearTimeout(timer)
+        resolve(value)
+      },
+    })
+    try {
+      invoke(id)
+    } catch (error) {
+      clearTimeout(timer)
+      pendingToolCalls.delete(id)
+      resolve({ code: -1, stdout: '', stderr: error.message || '工具调用失败', elapsed: 0 })
+    }
+  })
+}
+
+export function canRunTools() {
+  return typeof window !== 'undefined'
+    && Boolean(window.DeepSleepAndroid?.executeToolCall)
+}
+
+/** 执行一条 shell 命令，返回 { code, stdout, stderr, elapsed }。 */
+export function runShellTool(command, useRoot = false) {
+  if (!canRunTools()) {
+    return Promise.resolve({ code: -1, stdout: '', stderr: '当前环境（浏览器）不支持执行命令，请使用 Android 安装版', elapsed: 0 })
+  }
+  return waitToolCall((id) => window.DeepSleepAndroid.executeToolCall(id, command, Boolean(useRoot)))
+}
+
+/** 读取设备上的文本文件。 */
+export function readFileToolAndroid(path) {
+  if (typeof window === 'undefined' || typeof window.DeepSleepAndroid?.readFileTool !== 'function') {
+    return Promise.resolve({ code: -1, stdout: '', stderr: '当前环境不支持读取设备文件', elapsed: 0 })
+  }
+  return waitToolCall((id) => window.DeepSleepAndroid.readFileTool(id, path))
+}
+
+/** 打开外部 App / 链接（QQ 加群、加好友等）。 */
+export function openExternalNative(url) {
+  if (typeof window.DeepSleepAndroid?.openExternal !== 'function') return false
+  try { return Boolean(window.DeepSleepAndroid.openExternal(url)) } catch { return false }
+}
