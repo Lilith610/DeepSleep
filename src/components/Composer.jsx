@@ -112,7 +112,9 @@ export default function Composer({
         errors.push(problem)
         continue
       }
-      const localText = isPlainTextUpload(file) && file.size <= 2 * 1024 * 1024
+      // 文本类文件直接本地读，16MB 以内都读（超出的会按 16 万字符截断并标注），
+      // 避免「大文件被当成空消息」；真的超大文件再退回 Files API 上传解析。
+      const localText = isPlainTextUpload(file) && file.size <= 16 * 1024 * 1024
       accepted.push({
         id: `${file.name}-${file.size}-${Math.random().toString(36).slice(2, 7)}`,
         file,
@@ -153,7 +155,11 @@ export default function Composer({
           } catch {
             content = ''
           }
-          if (content.length > 120000) content = `${content.slice(0, 120000)}\n\n[文件内容已截断]`
+          if (content.length > 160000) {
+            const head = 120000
+            const tail = 30000
+            content = `${content.slice(0, head)}\n\n[已省略中间 ${content.length - head - tail} 个字符，全文共 ${content.length} 字符]\n\n${content.slice(-tail)}`
+          }
         }
         return { ...item, textContent: content }
       }))

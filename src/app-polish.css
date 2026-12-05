@@ -1,0 +1,125 @@
+/* ==========================================================================
+   全局动效层：丝滑 + Q弹
+   - 统一弹簧曲线，短距离用 spring，长距离用 smooth ease-out；
+   - 只动 transform / opacity / filter，避免触发重排掉帧；
+   - 尊重 prefers-reduced-motion。
+   ========================================================================== */
+
+:root {
+  --ds-spring: cubic-bezier(0.34, 1.56, 0.64, 1);
+  --ds-spring-soft: cubic-bezier(0.22, 1.28, 0.36, 1);
+  --ds-smooth: cubic-bezier(0.22, 1, 0.36, 1);
+  --ds-snap: cubic-bezier(0.4, 0, 0.2, 1);
+}
+
+/* 所有可点元素统一给一点「按得下去、弹得回来」的手感 */
+button,
+[role="button"],
+.ds-msg-action,
+.composer-send,
+.sidebar-item,
+.session-item,
+.settings-about-action,
+.settings-repo-btn,
+.settings-update-mirror {
+  -webkit-tap-highlight-color: transparent;
+  transition:
+    transform 0.24s var(--ds-spring),
+    background-color 0.2s var(--ds-smooth),
+    color 0.2s var(--ds-smooth),
+    border-color 0.2s var(--ds-smooth),
+    box-shadow 0.24s var(--ds-smooth),
+    opacity 0.18s var(--ds-smooth);
+}
+
+button:active:not(:disabled),
+[role="button"]:active:not(:disabled) {
+  transform: scale(0.965);
+}
+
+/* 新消息进入：轻微上浮 + 弹性缩放，比 fade-only 更「活」 */
+@keyframes ds-msg-spring-in {
+  from {
+    opacity: 0;
+    transform: translate3d(0, 10px, 0) scale(0.985);
+  }
+  60% {
+    opacity: 1;
+    transform: translate3d(0, -1px, 0) scale(1.002);
+  }
+  to {
+    opacity: 1;
+    transform: translate3d(0, 0, 0) scale(1);
+  }
+}
+
+.message {
+  animation: ds-msg-spring-in 0.34s var(--ds-spring) both;
+  will-change: transform, opacity;
+}
+
+/* 流式输出时不做入场动画，免得每个增量都闪一下 */
+.message.is-streaming,
+.message[data-streaming="true"] {
+  animation: none;
+}
+
+/* 气泡 hover / 按下时的轻微弹性 */
+.user-bubble,
+.message-ai .message-content {
+  transition: transform 0.28s var(--ds-spring), box-shadow 0.28s var(--ds-smooth);
+}
+
+/* 面板、抽屉、弹层：Q弹上浮 */
+@keyframes ds-pop-spring {
+  from {
+    opacity: 0;
+    transform: translate3d(0, 14px, 0) scale(0.97);
+  }
+  to {
+    opacity: 1;
+    transform: translate3d(0, 0, 0) scale(1);
+  }
+}
+
+/* 状态点、加载胶囊的柔和呼吸 */
+@keyframes ds-breathe {
+  0%, 100% { opacity: 0.55; transform: scale(0.94); }
+  50% { opacity: 1; transform: scale(1.06); }
+}
+
+/* 列表项逐个入场（配合 style="--ds-i: n" 使用） */
+@keyframes ds-item-rise {
+  from { opacity: 0; transform: translate3d(0, 8px, 0); }
+  to { opacity: 1; transform: translate3d(0, 0, 0); }
+}
+
+/* 滚动容器：惯性滚动 + 圆角裁切，减少「一滑就穿帮」 */
+.ds-scroll,
+.message-list,
+.settings-scroll {
+  -webkit-overflow-scrolling: touch;
+  overscroll-behavior: contain;
+}
+
+/* 焦点态统一，键盘/手柄导航时也能看到 */
+:focus-visible {
+  outline: 2px solid color-mix(in srgb, var(--brand) 70%, transparent);
+  outline-offset: 2px;
+  border-radius: 8px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.001ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.001ms !important;
+    scroll-behavior: auto !important;
+  }
+  button:active:not(:disabled),
+  [role="button"]:active:not(:disabled) {
+    transform: none;
+  }
+}

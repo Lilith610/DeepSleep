@@ -265,11 +265,16 @@ export function canRunTools() {
 }
 
 /** 执行一条 shell 命令，返回 { code, stdout, stderr, elapsed }。 */
-export function runShellTool(command, useRoot = false) {
+export function runShellTool(command, useRoot = false, timeoutMs = 45000) {
   if (!canRunTools()) {
     return Promise.resolve({ code: -1, stdout: '', stderr: '当前环境（浏览器）不支持执行命令，请使用 Android 安装版', elapsed: 0 })
   }
-  return waitToolCall((id) => window.DeepSleepAndroid.executeToolCall(id, command, Boolean(useRoot)))
+  // 前端等待时间必须比原生超时更长，否则原生命令还在跑、这边已经判定超时，
+  // 就会出现「其实已经写好了，但回答里说没做到」。
+  return waitToolCall(
+    (id) => window.DeepSleepAndroid.executeToolCall(id, command, Boolean(useRoot), Number(timeoutMs) || 45000),
+    Math.max(25000, (Number(timeoutMs) || 45000) + 20000),
+  )
 }
 
 /** 读取设备上的文本文件。 */
@@ -277,7 +282,7 @@ export function readFileToolAndroid(path) {
   if (typeof window === 'undefined' || typeof window.DeepSleepAndroid?.readFileTool !== 'function') {
     return Promise.resolve({ code: -1, stdout: '', stderr: '当前环境不支持读取设备文件', elapsed: 0 })
   }
-  return waitToolCall((id) => window.DeepSleepAndroid.readFileTool(id, path))
+  return waitToolCall((id) => window.DeepSleepAndroid.readFileTool(id, path), 45000)
 }
 
 /** 打开外部 App / 链接（QQ 加群、加好友等）。 */

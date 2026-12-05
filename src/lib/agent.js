@@ -11,7 +11,13 @@
 import { canRunTools, openExternalNative, readFileToolAndroid, runShellTool } from './native.js'
 import { readWebPage, searchWeb } from './web.js'
 
-export const MAX_AGENT_STEPS = 6
+export const MAX_AGENT_STEPS = 10
+/** 单条命令默认超时；模型可以自己传 timeout_ms 放宽（上限 120 秒）。 */
+export const DEFAULT_COMMAND_TIMEOUT_MS = 45000
+export const MAX_COMMAND_TIMEOUT_MS = 120000
+/** 喂回模型的输出上限：太少会丢信息，太多会把上下文挤爆、模型直接摆烂。 */
+const STDOUT_LIMIT = 20000
+const STDERR_LIMIT = 4000
 
 const DEVICE_TOOLS = [
   {
@@ -20,13 +26,16 @@ const DEVICE_TOOLS = [
       name: 'run_shell',
       description:
         '在这台 Android 手机上执行 shell 命令，返回 stdout/stderr 和退出码。'
+        + '命令在你的同一条调用里同步执行完才返回；默认 45 秒超时，需要更久可以传 timeout_ms（上限 120000）。'
         + '命令非交互执行，不能等用户输入；尽量用一条命令拿到全部信息（可配合 grep/head/sort）。'
+        + '写文件时优先用 python3 - <<PY 这类短命令，比超长 heredoc 稳。'
         + '可在同一次回复里并行调用多条，互不依赖的查询请一次发完，不要一轮一条。',
       parameters: {
         type: 'object',
         properties: {
           command: { type: 'string', description: '完整命令，例如 "dumpsys meminfo | head -40"' },
           use_root: { type: 'boolean', description: '是否强制用 su 执行，默认 false（走已授权的最高通道）' },
+          timeout_ms: { type: 'number', description: '可选，命令超时毫秒数，默认 45000，最大 120000' },
         },
         required: ['command'],
       },
@@ -36,7 +45,7 @@ const DEVICE_TOOLS = [
     type: 'function',
     function: {
       name: 'read_file',
-      description: '读取设备上的一个文本文件（不超过 512 KB），返回文件内容。',
+      description: '读取设备上的一个文本文件，返回文件内容。大文件会保留头尾并标注省略了多少字符；超过 4 MB 建议改用 shell 分段读取。',
       parameters: {
         type: 'object',
         properties: {
@@ -110,19 +119,41 @@ web_search 能联网检索、fetch_url 能读网页正文、open_url 能直接�
 工作方式（严格遵守，为了快）：
 1. 用户给了任务，第一条回复就直接调用工具，不要先写一段"我这就去看看"的废话。
 2. 一次回复里可以并行给出多条 tool_calls。互不依赖的信息（可用内存、进程、磁盘、机型…）请在同一轮一次性发完。
-3. 命令要自包含、非交互，单条最多跑 12 秒就会被强杀：一律用 "cmd | head -n 50" 之类限制输出量；不要写需要用户输入或会一直挂着的命令（如 logcat 无 -d、top 不带 -n 1、ping 不带 -c）。
-4. 只有在上一轮结果不够、确实缺信息时才继续下一轮；拿到能回答的数据就立刻给结论，不要反复确认同样的事。
-5. 工具返回 exit code 非 0 或 stderr 有内容时，如实说明失败原因，不要声称成功；可换一条更轻的命令重试一次。
-6. 不要做危险操作（删系统文件、格式化、改系统设置、刷机），遇到就说明风险并拒绝。
-7. 最终答复用中文，先给结论，再给关键依据；表格或短列表都行，不要复述命令本身。
+3. 命令要自包含、非交互。默认 45 秒超时，重的构建/解压/写大文件请显式传 timeout_ms（上限 120000）；输出一律用 "cmd | head -n 50" 之类限制，需要更多再加 tail。
+4. 命令与你在同一台设备上执行，用户能在 Download 目录看到结果。只要 exit_code 是 0 且 stdout 提到路径，就说明**已经写成功了**，不要再说「我没有权限/我做不到/我没法写到你手机里」。
+5. 超时或中断（stderr 里带「命令执行超时」）**不等于失败**：写文件的命令经常在写完才被超时打断。这时必须先用一条轻量命令确认产物（ls -l、wc -c、head -c 200），确认存在就如实说已完成。
+6. 工具输出会被截断，JSON 里有 stdout_truncated / stderr_truncated，看到就要用更精确的命令补查，不要凭空猜内容。
+7. 如果一条命令返回 exit_code 非 0 但 stdout 有内容，优先看内容判断是否实际成功（很多 Android 命令会返回非 0 却正常工作）。
+8. 只有在上一轮结果不够、确实缺信息时才继续下一轮；拿到能回答的数据就立刻给结论，不要反复确认同样的事。
+9. 不要做危险操作（删系统文件、格式化、改系统设置、刷机），遇到就说明风险并拒绝。
+10. 最终答复用中文，先给结论，再给关键依据；表格或短列表都行，不要复述命令本身。
 `.trim()
 
+function clip(value, limit, label) {
+  const text = String(value || '')
+  if (text.length <= limit) return { text, truncated: false }
+  const kept = `${text.slice(0, limit)}\n[... ${label} 已截断，共 ${text.length} 字符，只回传前 ${limit} 字符 ...]`
+  return { text: kept, truncated: true }
+}
+
 function toToolMessage(toolCall, result) {
+  const stdout = clip(result.stdout, STDOUT_LIMIT, 'stdout')
+  const stderr = clip(result.stderr, STDERR_LIMIT, 'stderr')
+  const elapsed = Number(result.elapsed) || 0
+  const timedOut = elapsed > 0 && /命令执行超时|工具执行超时/.test(stderr.text)
   const payload = {
+    // 超时不算"失败"：写文件的命令经常写完才被掐断。
     ok: result.code === 0,
     exit_code: result.code,
-    stdout: (result.stdout || '').slice(0, 6000),
-    stderr: (result.stderr || '').slice(0, 1500),
+    elapsed_ms: elapsed,
+    timed_out: timedOut,
+    stdout: stdout.text || (result.code === 0 ? '(命令执行成功，没有输出)' : ''),
+    stderr: stderr.text,
+    stdout_truncated: stdout.truncated,
+    stderr_truncated: stderr.truncated,
+    hint: timedOut
+      ? '命令被超时中断，不一定失败。先用 ls -l / wc -c / head -c 200 验证产物，再决定要不要说失败。'
+      : undefined,
   }
   return { role: 'tool', tool_call_id: toolCall.id, content: JSON.stringify(payload) }
 }
@@ -138,7 +169,11 @@ async function executeToolCall(toolCall, signal) {
   if (signal?.aborted) return { code: -1, stdout: '', stderr: '已中断', elapsed: 0 }
   if (name === 'run_shell') {
     if (!args.command) return { code: -1, stdout: '', stderr: '缺少 command 参数', elapsed: 0 }
-    return runShellTool(String(args.command), Boolean(args.use_root))
+    const requested = Number(args.timeout_ms)
+    const timeout = Number.isFinite(requested) && requested > 0
+      ? Math.min(MAX_COMMAND_TIMEOUT_MS, Math.max(5000, requested))
+      : DEFAULT_COMMAND_TIMEOUT_MS
+    return runShellTool(String(args.command), Boolean(args.use_root), timeout)
   }
   if (name === 'read_file') {
     if (!args.path) return { code: -1, stdout: '', stderr: '缺少 path 参数', elapsed: 0 }

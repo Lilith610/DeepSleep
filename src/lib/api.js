@@ -152,6 +152,32 @@ export async function uploadDeepSeekFile({ file, apiKey, baseUrl, signal }) {
   }
 }
 
+function formatAttachmentSize(bytes) {
+  const value = Number(bytes) || 0
+  if (value >= 1024 * 1024) return `${(value / 1024 / 1024).toFixed(1)} MB`
+  if (value >= 1024) return `${Math.round(value / 1024)} KB`
+  return `${value} B`
+}
+
+/** 中间截断：保留头尾，告诉模型中间被省了，避免它以为文件是空的。 */
+export function truncateMiddle(text, limit) {
+  const value = String(text || '')
+  if (value.length <= limit) return value
+  const head = Math.floor(limit * 0.75)
+  const tail = Math.max(0, limit - head - 120)
+  const omitted = value.length - head - tail
+  return `${value.slice(0, head)}\n\n[已省略中间 ${omitted} 个字符，共 ${value.length} 字符；需要细节请分段读取]\n\n${value.slice(-tail)}`
+}
+
+const ATTACHMENT_TEXT_LIMIT = 160000
+
+function clampAttachmentText(text) {
+  const value = String(text || '')
+  if (!value.trim()) return '[附件内容为空或读取失败]'
+  if (value.length <= ATTACHMENT_TEXT_LIMIT) return value
+  return truncateMiddle(value, ATTACHMENT_TEXT_LIMIT)
+}
+
 /* --------------------------------- messages -------------------------------- */
 
 export function buildApiMessages(session, { smartSearch = false, mode = 'chat', deviceSnapshot = null } = {}) {
@@ -220,13 +246,19 @@ export function buildApiMessages(session, { smartSearch = false, mode = 'chat', 
         const parts = []
         if (text.trim()) parts.push({ type: 'text', text })
         for (const attachment of message.attachments) {
-          if (attachment.textContent) {
+          const body = attachment.textContent || attachment.text
+          if (body) {
             parts.push({
               type: 'text',
-              text: `\n\n--- 附件：${attachment.name} ---\n${attachment.textContent}`,
+              text: `\n\n--- 附件：${attachment.name} ---\n${clampAttachmentText(body)}`,
             })
           } else if (attachment.fileId) {
             parts.push({ type: 'file', file_id: attachment.fileId })
+          } else if (attachment.name) {
+            parts.push({
+              type: 'text',
+              text: `\n\n[附件 ${attachment.name}（${formatAttachmentSize(attachment.size)}）内容未能读取，请在回复里说明并请用户重新附加]`,
+            })
           }
         }
         if (parts.length) return { role: 'user', content: parts }
@@ -234,17 +266,52 @@ export function buildApiMessages(session, { smartSearch = false, mode = 'chat', 
       return { role: message.role, content: text }
     })
 
-  let total = 0
+  // 上下文预算按「字符」算，但**永远先保住最新一条用户消息**。
+  // 旧实现从后往前累加，一旦最后一条自己就超预算，会先 break 再 unshift，
+  // 结果把用户刚发的那条整条丢掉 —— 模型就会说「你什么都没发」。
+  const CONTEXT_CHAR_BUDGET = 240000
+  const NEWEST_MESSAGE_LIMIT = 140000
+  const measure = (message) => (typeof message.content === 'string'
+    ? message.content.length
+    : 400 + message.content.reduce((sum, part) => sum + (part.text?.length || 0), 0))
+  const clampMessage = (message, limit) => {
+    if (typeof message.content === 'string') {
+      if (message.content.length <= limit) return message
+      return { ...message, content: truncateMiddle(message.content, limit) }
+    }
+    if (!Array.isArray(message.content)) return message
+    let left = limit
+    const parts = []
+    for (const part of message.content) {
+      if (part.type === 'file') {
+        parts.push(part)
+        continue
+      }
+      const text = String(part.text || '')
+      const slice = text.length <= left ? text : truncateMiddle(text, Math.max(2000, left))
+      left -= slice.length
+      parts.push({ ...part, text: slice })
+      if (left <= 0) break
+    }
+    return { ...message, content: parts }
+  }
+
   const trimmed = []
+  let total = 0
   for (let index = history.length - 1; index >= 0; index -= 1) {
     const message = history[index]
-    total += typeof message.content === 'string'
-      ? message.content.length
-      : 1000 + message.content.reduce((sum, part) => sum + (part.text?.length || 0), 0)
-    if (total > 60000) break
-    trimmed.unshift(message)
+    const isNewest = index === history.length - 1
+    const limit = isNewest ? NEWEST_MESSAGE_LIMIT : CONTEXT_CHAR_BUDGET
+    const cost = measure(message)
+    if (!isNewest && total + cost > CONTEXT_CHAR_BUDGET) continue
+    const fitted = clampMessage(message, isNewest ? limit : Math.max(4000, CONTEXT_CHAR_BUDGET - total))
+    total += measure(fitted)
+    trimmed.unshift(fitted)
   }
+  // 极端情况：历史为空也必须把最新一条带上。
+  if (!trimmed.length && history.length) trimmed.push(clampMessage(history[history.length - 1], NEWEST_MESSAGE_LIMIT))
   if (trimmed.length && trimmed[0].role === 'assistant') trimmed.unshift({ role: 'user', content: '继续。' })
+
   return [{ role: 'system', content: system }, ...trimmed]
 }
 

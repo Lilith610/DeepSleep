@@ -18,6 +18,8 @@ import {
   FileVideo,
   FolderOpen,
   Github,
+  GitFork,
+  Star,
   Image as ImageIcon,
   Info,
   KeyRound,
@@ -60,7 +62,7 @@ import {
   requestStorageAccess,
 } from '../lib/native.js'
 import { formatBytes, listWorkspace, readWorkspaceFile, removeWorkspaceFile } from '../lib/workspace.js'
-import { APP_VERSION, RELEASES_URL, checkForUpdate, formatSize } from '../lib/update.js'
+import { APP_VERSION, FORK_URL, RELEASES_URL, REPO_URL, STAR_URL, checkForUpdate, formatSize } from '../lib/update.js'
 import { cn, formatShortDate } from '../lib/utils.js'
 import '../app-settings.css'
 
@@ -990,6 +992,34 @@ export default function SettingsPage({
               <ExternalLink size={11} />
             </a>
             <p className="settings-about-peer">{t('非官方二创，但我们也在参与开发。')}</p>
+          </div>
+
+          <div className="settings-about-block is-repo">
+            <div className="settings-about-block-title">
+              <Star size={12} />
+              {t('开源仓库')}
+            </div>
+            <p>{t('觉得好用就来点个 Star 吧，想自己改也行，Fork 一份随便折腾。')}</p>
+            <a
+              className="settings-about-link"
+              href={REPO_URL}
+              target="_blank"
+              rel="noopener noreferrer"
+            >
+              <Github size={13} />
+              <span>github.com/Lilith610/DeepSleep</span>
+              <ExternalLink size={11} />
+            </a>
+            <div className="settings-repo-actions">
+              <button type="button" className="settings-repo-btn is-star" onClick={() => handleOpenDownload(STAR_URL)}>
+                <Star size={13} />
+                <span>{t('去点 Star')}</span>
+              </button>
+              <button type="button" className="settings-repo-btn" onClick={() => handleOpenDownload(FORK_URL)}>
+                <GitFork size={13} />
+                <span>{t('Fork 源码')}</span>
+              </button>
+            </div>
           </div>
 
           <div className="settings-about-block is-contact">

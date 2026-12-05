@@ -358,7 +358,7 @@ function AppShell() {
           const agentResult = await runAgentLoop({
             messages,
             signal: controller.signal,
-            maxSteps: 6,
+            maxSteps: 10,
             onRound: ({ round: n }) => {
               if (round && thinking) thinking += '\n\n'
               round = n
@@ -418,7 +418,7 @@ function AppShell() {
             streamError: '',
           })
           if (agentResult.limitReached) {
-            notify(t('已达到 5 轮工具调用上限，先停下来避免继续消耗。'), 'info', 4000)
+            notify(t('已达到 10 轮工具调用上限，先停下来避免继续消耗；需要接着查可以再发一条消息。'), 'info', 4000)
           }
         } catch (error) {
           if (error?.name === 'AbortError') {

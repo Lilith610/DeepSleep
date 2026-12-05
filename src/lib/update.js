@@ -3,7 +3,7 @@
 // 并且同时并发，第一个返回 JSON 的就赢，其余立即 abort。
 
 export const REPO = 'Lilith610/DeepSleep'
-export const APP_VERSION = '1.2.1'
+export const APP_VERSION = '1.3.0'
 
 const API_BASE = `https://api.github.com/repos/${REPO}/releases/latest`
 const RELEASES_PAGE = `https://github.com/${REPO}/releases/latest`
@@ -23,6 +23,9 @@ const DOWNLOAD_SOURCES = [
 ]
 
 export const RELEASES_URL = RELEASES_PAGE
+export const REPO_URL = `https://github.com/${REPO}`
+export const STAR_URL = `${REPO_URL}/stargazers`
+export const FORK_URL = `${REPO_URL}/fork`
 
 function normalize(version) {
   return String(version || '')

@@ -44,8 +44,13 @@ import rikka.shizuku.Shizuku;
  */
 public class DeviceBridge {
     private static final int SHIZUKU_REQUEST_CODE = 4701;
-    /** 单条 shell 命令的硬上限：超过就强杀，别让界面干等。 */
-    private static final long COMMAND_TIMEOUT_MS = 12_000L;
+    /** 单条 shell 命令的默认上限；前端可传 timeout_ms 放宽到 MAX_COMMAND_TIMEOUT_MS。 */
+    private static final long COMMAND_TIMEOUT_MS = 45_000L;
+    private static final long MAX_COMMAND_TIMEOUT_MS = 120_000L;
+    /** 回传给前端的输出上限，双侧都要有，别让一条 cat 把内存和上下文撑爆。 */
+    private static final int MAX_TOOL_OUTPUT_CHARS = 200_000;
+    /** 记住上次成功过的通道，避免每条命令都先去试 su/Shizuku 白等几秒。 */
+    private volatile String preferredChannel = "";
     private final MainActivity activity;
     private final WebView webView;
     private final ExecutorService executor = Executors.newSingleThreadExecutor();
@@ -876,6 +881,13 @@ public class DeviceBridge {
      */
     @JavascriptInterface
     public void executeToolCall(final String callId, final String command, final boolean preferRoot) {
+        executeToolCall(callId, command, preferRoot, COMMAND_TIMEOUT_MS);
+    }
+
+    @JavascriptInterface
+    public void executeToolCall(final String callId, final String command, final boolean preferRoot,
+                                final long requestedTimeoutMs) {
+        final long commandTimeoutMs = Math.max(5_000L, Math.min(MAX_COMMAND_TIMEOUT_MS, requestedTimeoutMs));
         if (command == null || command.trim().isEmpty()) {
             emitToolResult(callId, -1, "", "命令为空", 0);
             return;
@@ -888,7 +900,25 @@ public class DeviceBridge {
                 StringBuilder notes = new StringBuilder();
                 String lastError = "";
 
-                if (preferRoot && rootAvailable) {
+                // 先走上次成功的通道：省掉每条命令都去撞一遍没有权限的 su/Shizuku 的时间。
+                final String fast = preferredChannel;
+                if (process == null && "root".equals(fast) && rootAvailable) {
+                    try {
+                        process = new ProcessBuilder("su", "-c", command).start();
+                        channel = "root";
+                    } catch (Throwable error) {
+                        lastError = "su 启动失败：" + error.getMessage();
+                    }
+                }
+                if (process == null && "shizuku".equals(fast) && hasShizukuPermission()) {
+                    try {
+                        process = newShizukuProcess(command);
+                        channel = "shizuku";
+                    } catch (Throwable error) {
+                        lastError = "Shizuku 执行失败：" + error.getMessage();
+                    }
+                }
+                if (process == null && preferRoot && rootAvailable) {
                     try {
                         process = new ProcessBuilder("su", "-c", command).start();
                         channel = "root";
@@ -937,6 +967,7 @@ public class DeviceBridge {
                     }
                 }
                 final String channelName = channel;
+                if (!channelName.isEmpty()) preferredChannel = channelName;
                 final Process proc = process;
 
                 final StringBuilder out = new StringBuilder();
@@ -956,7 +987,7 @@ public class DeviceBridge {
                 cancelRequested = false;
                 boolean finished = false;
                 boolean cancelled = false;
-                long deadline = System.currentTimeMillis() + COMMAND_TIMEOUT_MS;
+                long deadline = System.currentTimeMillis() + commandTimeoutMs;
                 while (true) {
                     if (proc.waitFor(120, TimeUnit.MILLISECONDS)) { finished = true; break; }
                     if (cancelRequested) { cancelled = true; break; }
@@ -965,7 +996,8 @@ public class DeviceBridge {
                 if (!finished) {
                     try { proc.destroyForcibly(); } catch (Throwable ignored) { /* ignore */ }
                     if (cancelled) err.append("\n[已按用户要求中断]");
-                    else err.append("\n[命令执行超时，已强制结束]");
+                    else err.append("\n[命令执行超时（").append(commandTimeoutMs / 1000)
+                            .append(" 秒），已强制结束；如果这条命令是写文件/生成产物，很可能其实已经写完，请用 ls -l / wc -c 验证后再下结论]");
                 }
                 activeProcess = null;
                 outReader.join(800);
@@ -978,7 +1010,7 @@ public class DeviceBridge {
                     prefix.append("[通道：").append(channelName).append("]\n");
                 }
                 emitToolResult(callId, finished ? proc.exitValue() : -1,
-                        out.toString(), prefix + stderr, System.currentTimeMillis() - started);
+                        clipOutput(out.toString()), prefix + stderr, System.currentTimeMillis() - started);
             } catch (Throwable error) {
                 emitToolResult(callId, -1, "", error.getMessage() == null ? "命令执行失败" : error.getMessage(),
                         System.currentTimeMillis() - started);
@@ -1022,8 +1054,8 @@ public class DeviceBridge {
                     emitToolResult(callId, -1, "", "文件不存在：" + path, 0);
                     return;
                 }
-                if (file.length() > 512 * 1024) {
-                    emitToolResult(callId, -1, "", "文件超过 512 KB，请用 shell 截断读取", 0);
+                if (file.length() > 4 * 1024 * 1024) {
+                    emitToolResult(callId, -1, "", "文件超过 4 MB，请用 shell 分段读取（如 head -c 200000 / tail -c 100000）", 0);
                     return;
                 }
                 java.io.ByteArrayOutputStream buffer = new java.io.ByteArrayOutputStream();
@@ -1032,7 +1064,7 @@ public class DeviceBridge {
                     int read;
                     while ((read = in.read(chunk)) > 0) buffer.write(chunk, 0, read);
                 }
-                emitToolResult(callId, 0, buffer.toString("UTF-8"), "",
+                emitToolResult(callId, 0, clipOutput(buffer.toString("UTF-8")), "",
                         System.currentTimeMillis() - started);
             } catch (Throwable error) {
                 emitToolResult(callId, -1, "", error.getMessage() == null ? "读取失败" : error.getMessage(),
@@ -1213,6 +1245,14 @@ public class DeviceBridge {
         }
         rootAvailable = available;
         emitStatus("root-check");
+    }
+
+    /** 单条工具输出截断，前端还会再按模型上下文截一次；这里只防内存爆掉。 */
+    private static String clipOutput(String text) {
+        if (text == null) return "";
+        if (text.length() <= MAX_TOOL_OUTPUT_CHARS) return text;
+        return text.substring(0, MAX_TOOL_OUTPUT_CHARS)
+                + "\n[... 输出过长已截断，共 " + text.length() + " 字符 ...]";
     }
 
     private String readProcess(InputStream input) {

@@ -581,51 +581,57 @@ function ThinkingBox({ content, live, label, defaultOpen = false }) {
   )
 }
 
-/** 内联编辑：textarea 随内容高度自适应。 */
-function MessageEditor({ initial, onCancel, onSave }) {
+/**
+ * 就地编辑：直接在原消息气泡上改，字号、宽度、圆角都不变，
+ * 只多出一行「字数 / 取消 / 保存」，不像以前弹一个大 textarea 把原气泡顶掉。
+ */
+function BubbleEditor({ initial, variant = 'user', onCancel, onSave }) {
   const { t } = useI18n()
-  const [value, setValue] = useState(initial || '')
-  const areaRef = useRef(null)
+  const boxRef = useRef(null)
+  const valueRef = useRef(initial || '')
+  const [length, setLength] = useState((initial || '').length)
 
-  const resize = useCallback(() => {
-    const area = areaRef.current
-    if (!area) return
-    area.style.height = 'auto'
-    area.style.height = `${Math.min(340, Math.max(84, area.scrollHeight))}px`
+  const sync = useCallback(() => {
+    const box = boxRef.current
+    if (!box) return
+    const text = box.innerText.replace(/\u00a0/g, ' ')
+    valueRef.current = text
+    setLength(text.trim().length)
   }, [])
 
   useLayoutEffect(() => {
-    resize()
-    const area = areaRef.current
-    if (area) {
-      const length = area.value.length
-      area.focus({ preventScroll: true })
-      try { area.setSelectionRange(length, length) } catch { /* ignore */ }
-    }
-    // 只在首次挂载时聚焦。
+    const box = boxRef.current
+    if (!box) return
+    box.innerText = initial || ''
+    box.focus({ preventScroll: true })
+    const range = document.createRange()
+    range.selectNodeContents(box)
+    range.collapse(false)
+    const selection = window.getSelection()
+    selection?.removeAllRanges()
+    selection?.addRange(range)
+    // 只在首次挂载时填内容并聚焦。
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [])
 
-  useEffect(() => {
-    resize()
-  }, [value, resize])
-
   const submit = () => {
-    const next = value.trim()
+    const next = valueRef.current.trim()
     if (!next) return
     onSave?.(next)
   }
 
   return (
-    <div className="ds-msg-editor">
-      <textarea
-        ref={areaRef}
-        className="ds-msg-textarea"
-        value={value}
-        rows={1}
-        spellCheck={false}
+    <div className={cn('ds-inline-edit', variant === 'user' ? 'is-user' : 'is-ai')}>
+      <div
+        ref={boxRef}
+        className={cn('ds-inline-editor', variant === 'user' ? 'user-bubble' : 'ds-inline-editor-ai')}
+        contentEditable
+        role="textbox"
+        aria-multiline="true"
         aria-label={t('编辑消息')}
-        onChange={(event) => setValue(event.target.value)}
+        suppressContentEditableWarning
+        spellCheck={false}
+        onInput={sync}
         onKeyDown={(event) => {
           if (event.key === 'Escape') {
             event.preventDefault()
@@ -636,12 +642,11 @@ function MessageEditor({ initial, onCancel, onSave }) {
           }
         }}
       />
-      <div className="ds-msg-editor-actions">
-        <span className="ds-msg-editor-count">{value.length}</span>
-        <button type="button" className="ds-msg-editor-cancel" onClick={onCancel}>{t('取消')}</button>
-        <button type="button" className="ds-msg-editor-save" disabled={!value.trim()} onClick={submit}>
-          {t('保存')}
-        </button>
+      <div className="ds-inline-edit-actions">
+        <span className="ds-inline-edit-count">{t('{n} 字', { n: length })}</span>
+        <span className="ds-inline-edit-hint">{t('Esc 取消 · Ctrl+Enter 保存')}</span>
+        <button type="button" className="ds-inline-edit-cancel" onClick={onCancel}>{t('取消')}</button>
+        <button type="button" className="ds-inline-edit-save" disabled={!length} onClick={submit}>{t('保存')}</button>
       </div>
     </div>
   )
@@ -857,7 +862,7 @@ function Message({
   if (message.role === 'user') {
     return (
       <article
-        className={cn('message', 'message-user', selecting && 'is-text-selectable', editing && 'is-editing')}
+        className={cn('message', 'message-user', selecting && 'is-text-selectable', editing && 'is-editing', message.status === 'streaming' && 'is-streaming')}
         data-message-id={message.id}
       >
         <div className="message-body">
@@ -872,9 +877,7 @@ function Message({
             </div>
           )}
           {editing ? (
-            <div className="ds-msg-edit-shell">
-              <MessageEditor initial={editableText} onCancel={closeEdit} onSave={saveEdit} />
-            </div>
+            <BubbleEditor initial={editableText} variant="user" onCancel={closeEdit} onSave={saveEdit} />
           ) : (
             content ? <div className="user-bubble ds-msg-selectable">{content}</div> : null
           )}
@@ -902,7 +905,7 @@ function Message({
 
   return (
     <article
-      className={cn('message', 'message-ai', selecting && 'is-text-selectable', editing && 'is-editing')}
+      className={cn('message', 'message-ai', selecting && 'is-text-selectable', editing && 'is-editing', message.status === 'streaming' && 'is-streaming')}
       data-message-id={message.id}
     >
       <div className="message-body">
@@ -952,9 +955,7 @@ function Message({
         )}
 
         {editing ? (
-          <div className="ds-msg-edit-shell">
-            <MessageEditor initial={editableText} onCancel={closeEdit} onSave={saveEdit} />
-          </div>
+          <BubbleEditor initial={editableText} variant="ai" onCancel={closeEdit} onSave={saveEdit} />
         ) : (
           <div className="ds-version-swap" key={`${message.id}-${swapKey}`}>
             {(!workTabs || workView === 'result') && (
@@ -1040,5 +1041,5 @@ function Message({
 }
 
 
-export { MessageEditor, SourceCard, VersionSwitcher }
+export { BubbleEditor, SourceCard, VersionSwitcher }
 export default memo(Message)

@@ -1499,3 +1499,36 @@ html[data-theme="light"] .settings-file-drawer-body pre {
   margin-top: 8px;
   color: var(--danger, #ff7b7b);
 }
+
+
+/* 关于页：开源仓库 / Star */
+.settings-about-block.is-repo .settings-about-block-title { color: #f0b429; }
+
+.settings-repo-actions {
+  display: flex;
+  gap: 8px;
+  margin-top: 9px;
+}
+
+.settings-repo-btn {
+  flex: 1;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  padding: 9px 10px;
+  border-radius: 11px;
+  border: 1px solid var(--line);
+  background: var(--glass-bg);
+  color: var(--text-primary);
+  font-size: 12px;
+}
+
+.settings-repo-btn.is-star {
+  border-color: color-mix(in srgb, #f0b429 45%, var(--line));
+  background: color-mix(in srgb, #f0b429 12%, var(--glass-bg));
+  color: #ffd479;
+}
+
+.settings-repo-btn:active { transform: scale(0.975); }
+.settings-repo-btn:hover { background: var(--glass-hover); }
