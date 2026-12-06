@@ -9,6 +9,7 @@ import MusicPage from './components/MusicPage.jsx'
 import ImportOverlay from './components/ImportOverlay.jsx'
 import Splash from './components/Splash.jsx'
 import Mascot from './components/Mascot.jsx'
+import NoticeDialog from './components/NoticeDialog.jsx'
 import { buildApiMessages, DEFAULT_MODEL, getModel, MODELS, streamChat, streamChatWithTools, uploadDeepSeekFile } from './lib/api.js'
 import { importArchiveFile, summarizeImport } from './lib/archive.js'
 import { clearStoredSessions, loadApiConfig, loadSessions, saveApiConfig, saveSessions } from './lib/storage.js'
@@ -844,6 +845,7 @@ function AppShell() {
       <MusicPage open={musicOpen} onClose={() => setMusicOpen(false)} notify={notify} />
       <ImportOverlay state={importState} />
       <ToastStack toasts={toasts} />
+      <NoticeDialog />
 
       <input
         ref={importInputRef}

@@ -3,7 +3,7 @@
 // 并且同时并发，第一个返回 JSON 的就赢，其余立即 abort。
 
 export const REPO = 'Lilith610/DeepSleep'
-export const APP_VERSION = '1.3.0'
+export const APP_VERSION = '1.3.1'
 
 const API_BASE = `https://api.github.com/repos/${REPO}/releases/latest`
 const RELEASES_PAGE = `https://github.com/${REPO}/releases/latest`

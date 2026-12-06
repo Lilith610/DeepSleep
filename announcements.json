@@ -1,0 +1,11 @@
+{
+  "items": [
+    {
+      "id": "2026-12-07-notice-online",
+      "title": "公告通道上线啦",
+      "body": "以后软件更新、临时公告都会主动通知你，App 没打开也能收到。\n这条就是测试公告，看到就说明通了～",
+      "url": "https://github.com/Lilith610/DeepSleep",
+      "kind": "notice"
+    }
+  ]
+}

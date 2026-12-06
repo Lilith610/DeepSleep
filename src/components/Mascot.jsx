@@ -14,32 +14,68 @@ const LINES = [
   '嗯？又在偷偷摸鱼？',
 ]
 
+const HEAD_LINES = ['头发要摸秃啦～', '欸嘿，被摸头了。', '再摸就要收费咯。']
+const HEAD_PATS = ['摸头', '好舒服']
+const LONG_LINES = ['唔……被捏住了。', '长按会让我害羞的啦。', '停、停手，别拖我出去呀。']
+
 const OFFICIAL_MODEL = 'live2d/model/c_0120.model3.json'
-const EXPRESSIONS = ['开心兴奋', '脸红', '星星眼', '开心兴奋', '爱心眼']
+const POS_KEY = 'dsc.mascot.pos'
+/** 底图基准尺寸，实际大小 = 基准 × 设置里的百分比。 */
+const BASE_WIDTH = 150
+const BASE_HEIGHT = 204
+
+/** 位置按视口比例存，换屏幕尺寸也不会跑丢。 */
+function loadPos() {
+  try {
+    const raw = localStorage.getItem(POS_KEY)
+    if (!raw) return null
+    const parsed = JSON.parse(raw)
+    if (typeof parsed?.rx !== 'number' || typeof parsed?.ry !== 'number') return null
+    if (parsed.rx < 0 || parsed.rx > 1 || parsed.ry < 0 || parsed.ry > 1) return null
+    return parsed
+  } catch {
+    return null
+  }
+}
+
+function savePos(pos) {
+  try { localStorage.setItem(POS_KEY, JSON.stringify(pos)) } catch { /* ignore */ }
+}
 
 /**
  * 看板娘：官方形象是「大肥鱼」鲸鱼娘 Live2D（Cubism 4）。
  * 渲染交给 PIXI + Live2D，限制 30fps、页面隐藏即停，兼顾性能。
- * 运行时缺失或模型加载失败时退回内建矢量形象。
+ * 支持拖动、单击互动、长按互动；大小跟随设置里的百分比。
  */
 export default function Mascot({ hidden = false }) {
   const [config] = useMascotConfig()
   const [bubble, setBubble] = useState('')
   const [bouncing, setBouncing] = useState(false)
   const [failed, setFailed] = useState(false)
+  const [dragging, setDragging] = useState(false)
+  const [pos, setPos] = useState(loadPos)
   const hideTimer = useRef(0)
   const bounceTimer = useRef(0)
   const canvasRef = useRef(null)
   const modelRef = useRef(null)
+  const dockRef = useRef(null)
+  const dragRef = useRef(null)
+  const pressRef = useRef({ timer: 0, fired: false, moved: false })
+
   const customImage = config.mode === 'image' && Boolean(config.customSrc)
   const customModel = config.mode === 'custom'
   const useLive2D = !customImage && !failed
-  
+  const scale = config.size || 1
+  const canvasWidth = Math.round(BASE_WIDTH * scale)
+  const canvasHeight = Math.round(BASE_HEIGHT * scale)
 
   useEffect(() => () => {
     window.clearTimeout(hideTimer.current)
     window.clearTimeout(bounceTimer.current)
+    window.clearTimeout(pressRef.current.timer)
   }, [])
+
+  /* ------------------------------ Live2D ------------------------------ */
 
   useEffect(() => {
     if (hidden || !config.enabled || !useLive2D || !canvasRef.current) return undefined
@@ -62,11 +98,14 @@ export default function Mascot({ hidden = false }) {
           powerPreference: 'low-power',
           autoDensity: true,
           resolution: Math.min(2, window.devicePixelRatio || 1),
-          width: 220,
-          height: 300,
+          width: canvasWidth,
+          height: canvasHeight,
         })
         // 闲置形象没必要跑满帧：30fps 足够，省电也省温。
         app.ticker.maxFPS = 30
+        // PIXI 会写死 canvas 的内联尺寸，这里重新按缩放比覆盖一次，滑块才有效果。
+        app.view.style.width = `${canvasWidth}px`
+        app.view.style.height = `${canvasHeight}px`
         const { url: modelUrl, revoke } = await resolveModelUrl(customModel)
         blobUrls = revoke
         model = await Live2DModel.from(modelUrl, { autoInteract: false, autoUpdate: true, idleMotionGroup: 'idle' })
@@ -75,11 +114,12 @@ export default function Mascot({ hidden = false }) {
           try { app.destroy(true, { children: true }) } catch { /* ignore */ }
           return
         }
+        const fit = (canvasHeight - 8) / (model.height || canvasHeight)
+        model.scale.set(Math.min(fit, (canvasWidth - 4) / (model.width || canvasWidth)))
         model.anchor.set(0.5, 1)
-        model.x = 110
-        model.y = 300
-        const scale = Math.min(1, 292 / (model.height || 292))
-        model.scale.set(scale)
+        model.x = canvasWidth / 2
+        model.y = canvasHeight
+        // 命中区交给 DOM 层处理，模型本身不抢事件。
         model.eventMode = 'none'
         app.stage.addChild(model)
         modelRef.current = model
@@ -107,43 +147,192 @@ export default function Mascot({ hidden = false }) {
       blobUrls.forEach((url) => { try { URL.revokeObjectURL(url) } catch { /* ignore */ } })
       modelRef.current = null
     }
-  }, [hidden, config.enabled, useLive2D, customModel])
+  }, [hidden, config.enabled, useLive2D, customModel, canvasWidth, canvasHeight])
 
-  const poke = useCallback(() => {
-    const line = LINES[Math.floor(Math.random() * LINES.length)]
-    setBubble(line)
-    setBouncing(true)
+  /* ------------------------------ 互动 ------------------------------ */
+
+  /** 从模型自带的所有动作组里挑一个，别只死盯 idle。 */
+  const playMotion = useCallback((prefer = '') => {
     const model = modelRef.current
-    if (model?.expression) {
-      const name = EXPRESSIONS[Math.floor(Math.random() * EXPRESSIONS.length)]
-      try { model.expression(name, 0.25) } catch { /* ignore */ }
-    }
-    if (model?.motion) {
-      try { model.motion('idle') } catch { /* ignore */ }
-    }
-    window.clearTimeout(hideTimer.current)
-    window.clearTimeout(bounceTimer.current)
-    bounceTimer.current = window.setTimeout(() => setBouncing(false), 560)
-    hideTimer.current = window.setTimeout(() => setBubble(''), 3600)
+    if (!model) return
+    try {
+      const definitions = model.internalModel?.motionManager?.definitions || {}
+      const groups = Object.keys(definitions).filter((name) => definitions[name]?.length)
+      if (!groups.length) {
+        model.motion?.('idle')
+        return
+      }
+      const pools = prefer && groups.includes(prefer)
+        ? [prefer, ...groups.filter((name) => name !== prefer && name !== 'idle')]
+        : groups.filter((name) => name !== 'idle')
+      const pool = pools.length ? pools : groups
+      const group = pool[Math.floor(Math.random() * pool.length)]
+      const index = Math.floor(Math.random() * Math.max(1, definitions[group].length))
+      model.motion(group, index, 3)
+    } catch { /* ignore */ }
   }, [])
 
-  const style = useMemo(() => ({ '--mascot-scale': String(config.size || 1) }), [config.size])
+  const playExpression = useCallback(() => {
+    const model = modelRef.current
+    if (!model) return
+    try {
+      const settings = model.internalModel?.settings || {}
+      const names = (settings.expressions || []).map((item) => item.Name || item.name).filter(Boolean)
+      if (names.length) {
+        model.expression(names[Math.floor(Math.random() * names.length)], 0.25)
+        return
+      }
+      // 老版本回退：按索引轮着来
+      model.expression(Math.floor(Math.random() * 8), 0.25)
+    } catch { /* ignore */ }
+  }, [])
+
+  const showBubble = useCallback((line, ms = 3600) => {
+    setBubble(line)
+    window.clearTimeout(hideTimer.current)
+    hideTimer.current = window.setTimeout(() => setBubble(''), ms)
+  }, [])
+
+  const bounce = useCallback(() => {
+    setBouncing(true)
+    window.clearTimeout(bounceTimer.current)
+    bounceTimer.current = window.setTimeout(() => setBouncing(false), 560)
+  }, [])
+
+  const poke = useCallback((zone = 'body') => {
+    const head = zone === 'head'
+    showBubble(head
+      ? HEAD_LINES[Math.floor(Math.random() * HEAD_LINES.length)]
+      : LINES[Math.floor(Math.random() * LINES.length)])
+    bounce()
+    if (head) playMotion('tap_head')
+    else if (Math.random() > 0.5) playMotion('tap_body')
+    else playMotion('')
+    playExpression()
+  }, [bounce, playExpression, playMotion, showBubble])
+
+  const longPress = useCallback(() => {
+    showBubble(LONG_LINES[Math.floor(Math.random() * LONG_LINES.length)], 2600)
+    bounce()
+    playMotion('special')
+  }, [bounce, playMotion, showBubble])
+
+  /* ------------------------------ 拖动 ------------------------------ */
+
+  const onPointerDown = (event) => {
+    if (event.button != null && event.button > 0) return
+    const rect = dockRef.current?.getBoundingClientRect()
+    if (!rect) return
+    dragRef.current = {
+      id: event.pointerId,
+      startX: event.clientX,
+      startY: event.clientY,
+      originLeft: rect.left,
+      originTop: rect.top,
+      width: rect.width,
+      height: rect.height,
+    }
+    pressRef.current.moved = false
+    pressRef.current.fired = false
+    window.clearTimeout(pressRef.current.timer)
+    pressRef.current.timer = window.setTimeout(() => {
+      if (pressRef.current.moved) return
+      pressRef.current.fired = true
+      longPress()
+    }, 520)
+    try { event.currentTarget.setPointerCapture(event.pointerId) } catch { /* ignore */ }
+  }
+
+  const onPointerMove = (event) => {
+    const drag = dragRef.current
+    if (!drag) return
+    const dx = event.clientX - drag.startX
+    const dy = event.clientY - drag.startY
+    if (!drag.moved && Math.hypot(dx, dy) < 6) return
+    if (!drag.moved) {
+      drag.moved = true
+      pressRef.current.moved = true
+      window.clearTimeout(pressRef.current.timer)
+      setDragging(true)
+    }
+    const maxLeft = Math.max(4, window.innerWidth - drag.width - 4)
+    const maxTop = Math.max(4, window.innerHeight - drag.height - 4)
+    const left = Math.min(maxLeft, Math.max(4, drag.originLeft + dx))
+    const top = Math.min(maxTop, Math.max(4, drag.originTop + dy))
+    const next = {
+      rx: left / Math.max(1, window.innerWidth),
+      ry: top / Math.max(1, window.innerHeight),
+    }
+    drag.left = left
+    drag.top = top
+    setPos(next)
+  }
+
+  const endDrag = (event) => {
+    const drag = dragRef.current
+    window.clearTimeout(pressRef.current.timer)
+    if (drag) {
+      try { event?.currentTarget?.releasePointerCapture?.(drag.id) } catch { /* ignore */ }
+      if (drag.moved) savePos({ rx: drag.left / Math.max(1, window.innerWidth), ry: drag.top / Math.max(1, window.innerHeight) })
+    }
+    dragRef.current = null
+    setDragging(false)
+  }
+
+  const onClick = (event) => {
+    if (pressRef.current.fired) {
+      pressRef.current.fired = false
+      return
+    }
+    if (dragRef.current?.moved) return
+    const rect = event.currentTarget.getBoundingClientRect()
+    const zone = event.clientY - rect.top < rect.height * 0.45 ? 'head' : 'body'
+    poke(zone)
+  }
+
+  const dockStyle = useMemo(() => {
+    const base = { '--mascot-scale': String(scale) }
+    if (!pos) return base
+    return {
+      ...base,
+      left: `${Math.round(pos.rx * 1000) / 10}%`,
+      top: `${Math.round(pos.ry * 1000) / 10}%`,
+      right: 'auto',
+      bottom: 'auto',
+    }
+  }, [pos, scale])
 
   if (hidden || !config.enabled) return null
 
   return (
-    <div className={`mascot-dock${customImage ? ' is-custom' : ''}`} style={style} aria-live="polite">
+    <div
+      ref={dockRef}
+      className={`mascot-dock${customImage ? ' is-custom' : ''}${dragging ? ' is-dragging' : ''}${pos ? ' is-placed' : ''}`}
+      style={dockStyle}
+      aria-live="polite"
+    >
       {bubble && <div className="mascot-bubble">{bubble}</div>}
       <button
         type="button"
         className={`mascot-figure${bouncing ? ' is-bounce' : ''}`}
-        onClick={poke}
+        onPointerDown={onPointerDown}
+        onPointerMove={onPointerMove}
+        onPointerUp={endDrag}
+        onPointerCancel={endDrag}
+        onClick={onClick}
+        onContextMenu={(event) => event.preventDefault()}
         aria-label={customImage ? (config.customName || '自定义看板娘') : '大肥鱼看板娘'}
       >
         {customImage ? (
           <img className="mascot-custom-img" src={config.customSrc} alt={config.customName || '自定义看板娘'} />
         ) : useLive2D ? (
-          <canvas ref={canvasRef} className="mascot-canvas" width="220" height="300" />
+          <canvas
+            ref={canvasRef}
+            className="mascot-canvas"
+            width={canvasWidth}
+            height={canvasHeight}
+            style={{ width: `${canvasWidth}px`, height: `${canvasHeight}px` }}
+          />
         ) : (
           <WhaleGirl />
         )}

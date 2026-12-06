@@ -161,6 +161,9 @@ public class MainActivity extends AppCompatActivity {
             }
         });
 
+        // 后台公告/更新提醒：App 没打开也能收到系统通知
+        NoticeService.schedule(this);
+
         deviceBridge = new DeviceBridge(this, webView);
         webView.addJavascriptInterface(deviceBridge, "DeepSleepAndroid");
 
@@ -201,8 +204,21 @@ public class MainActivity extends AppCompatActivity {
     }
 
     @Override
+    public void onRequestPermissionsResult(int requestCode, String[] permissions, int[] grantResults) {
+        super.onRequestPermissionsResult(requestCode, permissions, grantResults);
+        if (requestCode == DeviceBridge.RECORD_AUDIO_REQUEST || requestCode == REQUEST_AUDIO_PERMISSION) {
+            boolean granted = grantResults.length > 0 && grantResults[0] == PackageManager.PERMISSION_GRANTED;
+            if (deviceBridge != null) deviceBridge.onAudioPermissionResult(granted);
+        }
+    }
+
+    @Override
     protected void onActivityResult(int requestCode, int resultCode, Intent data) {
         super.onActivityResult(requestCode, resultCode, data);
+        if (requestCode == DeviceBridge.VOICE_INTENT_REQUEST && deviceBridge != null) {
+            deviceBridge.onVoiceIntentResult(resultCode, data);
+            return;
+        }
         if (requestCode != REQUEST_FILE_CHOOSER || filePathCallback == null) return;
         Uri[] results = null;
         if (resultCode == Activity.RESULT_OK && data != null) {

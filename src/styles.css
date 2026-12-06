@@ -4375,6 +4375,84 @@ html[data-theme="light"] .composer-icon {
   transform-origin: bottom right;
 }
 
+/* 语音输入配置：直接贴在输入框上方，不占设置页 */
+.voice-setup {
+  right: 2px;
+  bottom: calc(100% + 2px);
+  z-index: 95;
+  width: min(320px, calc(100vw - 32px));
+  padding: 12px;
+  transform-origin: bottom right;
+}
+
+.voice-setup-head {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  font-size: 0.75rem;
+  color: var(--text-primary);
+}
+
+.voice-setup-close {
+  margin-left: auto;
+  display: grid;
+  place-items: center;
+  width: 22px;
+  height: 22px;
+  border-radius: 7px;
+  color: var(--text-muted);
+}
+
+.voice-setup-close:hover {
+  background: var(--hover-bg);
+  color: var(--text-primary);
+}
+
+.voice-setup-hint {
+  margin: 8px 0 10px;
+  font-size: 0.65625rem;
+  line-height: 1.55;
+  color: var(--text-muted);
+}
+
+.voice-setup-input {
+  width: 100%;
+  height: 34px;
+  margin-bottom: 8px;
+  border: 1px solid var(--glass-edge);
+  border-radius: 9px;
+  padding: 0 10px;
+  font-size: 0.6875rem;
+  color: var(--text-primary);
+  background: var(--input-bg, rgba(255, 255, 255, 0.04));
+}
+
+.voice-setup-input:focus {
+  outline: none;
+  border-color: var(--selected-ring, rgba(255, 255, 255, 0.28));
+}
+
+.voice-setup-actions {
+  display: flex;
+  gap: 8px;
+  margin-top: 4px;
+}
+
+.voice-setup-actions button {
+  flex: 1;
+  height: 32px;
+  border-radius: 9px;
+  font-size: 0.6875rem;
+  color: var(--text-secondary);
+  background: var(--hover-bg, rgba(255, 255, 255, 0.06));
+}
+
+.voice-setup-actions .voice-setup-go {
+  color: var(--selected-text, #101010);
+  background: var(--text-primary);
+  font-weight: 600;
+}
+
 /* Compact sidebar */
 .sidebar-inner {
   padding: calc(12px + env(safe-area-inset-top)) 9px calc(7px + env(safe-area-inset-bottom));
@@ -7836,4 +7914,118 @@ html.has-native-composer .chat-scroll {
     animation: none !important;
     transition: none !important;
   }
+}
+
+/* ------------------------------- 公告弹窗 ------------------------------- */
+.notice-layer {
+  position: fixed;
+  inset: 0;
+  z-index: 120;
+  display: grid;
+  place-items: center;
+  padding: 22px;
+  background: rgba(0, 0, 0, 0.55);
+  backdrop-filter: blur(6px);
+  -webkit-backdrop-filter: blur(6px);
+  animation: fade-in 0.18s ease both;
+}
+
+.notice-card {
+  position: relative;
+  width: min(360px, 100%);
+  border: 1px solid var(--glass-edge);
+  border-radius: 18px;
+  padding: 18px 18px 14px;
+  background: var(--panel-bg);
+  box-shadow: inset 0 1px 1px var(--glass-highlight), 0 26px 80px rgba(0, 0, 0, 0.5);
+  animation: rise-in 0.24s cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.notice-close {
+  position: absolute;
+  top: 10px;
+  right: 10px;
+  display: grid;
+  place-items: center;
+  width: 26px;
+  height: 26px;
+  border-radius: 9px;
+  color: var(--text-muted);
+}
+
+.notice-close:hover {
+  background: var(--hover-bg);
+  color: var(--text-primary);
+}
+
+.notice-head {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  font-size: 0.6875rem;
+  color: var(--text-muted);
+}
+
+.notice-badge {
+  display: grid;
+  place-items: center;
+  width: 22px;
+  height: 22px;
+  border-radius: 8px;
+  color: var(--text-primary);
+  background: var(--hover-bg);
+}
+
+.notice-head em {
+  margin-left: auto;
+  font-style: normal;
+  font-size: 0.625rem;
+}
+
+.notice-title {
+  margin: 10px 0 8px;
+  font-size: 0.9375rem;
+  font-weight: 600;
+  line-height: 1.4;
+  color: var(--text-primary);
+}
+
+.notice-body {
+  margin: 0;
+  max-height: 46vh;
+  overflow-y: auto;
+  white-space: pre-wrap;
+  font-size: 0.75rem;
+  line-height: 1.65;
+  color: var(--text-secondary);
+}
+
+.notice-actions {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  margin-top: 16px;
+}
+
+.notice-link {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  font-size: 0.6875rem;
+  color: var(--text-muted);
+}
+
+.notice-link:hover {
+  color: var(--text-primary);
+}
+
+.notice-ok {
+  height: 32px;
+  padding: 0 16px;
+  border-radius: 10px;
+  font-size: 0.6875rem;
+  font-weight: 600;
+  color: var(--selected-text, #101010);
+  background: var(--text-primary);
 }

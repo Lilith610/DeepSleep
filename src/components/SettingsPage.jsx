@@ -782,6 +782,7 @@ export default function SettingsPage({
         </section>
 
         <div className="settings-grid">
+
         <section className="settings-section">
           <div className="settings-label"><Sun size={13} />{t('外观')}</div>
           <SegmentedControl

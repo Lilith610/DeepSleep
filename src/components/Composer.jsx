@@ -18,7 +18,8 @@ import {
 import GlowGlass from './GlowGlass.jsx'
 import TokenIcon from './TokenIcon.jsx'
 import { useClickOutside } from '../lib/hooks.js'
-import { hasNativeBridge, onNativeEvent, startVoiceInput, stopVoiceInput } from '../lib/native.js'
+import { hasNativeBridge, hasSystemSpeech, onNativeEvent, setVoiceConfig, startVoiceInput, stopVoiceInput } from '../lib/native.js'
+import { VOICE_DEFAULT, loadVoiceConfig, saveVoiceConfig, voiceEndpoint } from '../lib/storage.js'
 import { cn } from '../lib/utils.js'
 import { fileExtension, isPlainTextUpload, validateFileForDeepSeek } from '../lib/api.js'
 import { useI18n } from '../i18n/I18nContext.jsx'
@@ -63,6 +64,9 @@ export default function Composer({
   const [smartSearch, setSmartSearch] = useState(false)
   const [attachOpen, setAttachOpen] = useState(false)
   const [listening, setListening] = useState(false)
+  const [voiceSetupOpen, setVoiceSetupOpen] = useState(false)
+  const [voiceKeyDraft, setVoiceKeyDraft] = useState('')
+  const [voiceBaseDraft, setVoiceBaseDraft] = useState(VOICE_DEFAULT.baseUrl)
   const [attachments, setAttachments] = useState([])
   const [submitting, setSubmitting] = useState(false)
   const [focused, setFocused] = useState(false)
@@ -191,6 +195,29 @@ export default function Composer({
     }
   }
 
+  const startNativeVoice = () => {
+    nativeDraftRef.current = ''
+    if (startVoiceInput()) {
+      setListening(true)
+      return
+    }
+    notify?.('语音输入启动失败，可以改用键盘输入', 'info', 4200)
+  }
+
+  const saveVoiceKeyAndTalk = () => {
+    const apiKey = voiceKeyDraft.trim()
+    if (!apiKey) {
+      notify?.('先粘贴一个语音转写 Key 吧', 'info')
+      return
+    }
+    const baseUrl = (voiceBaseDraft || VOICE_DEFAULT.baseUrl).trim() || VOICE_DEFAULT.baseUrl
+    saveVoiceConfig({ baseUrl, model: VOICE_DEFAULT.model, apiKey })
+    try { window.dispatchEvent(new CustomEvent('dsc-voice-config')) } catch { /* ignore */ }
+    setVoiceSetupOpen(false)
+    // 让配置先推到原生桥，再开录。
+    setTimeout(startNativeVoice, 40)
+  }
+
   const toggleMic = () => {
     if (listening) {
       try { recognitionRef.current?.stop() } catch { /* ignore */ }
@@ -198,10 +225,17 @@ export default function Composer({
       setListening(false)
       return
     }
-    // Android 安装版：WebView 没有 Web Speech API，走系统 SpeechRecognizer。
-    if (hasNativeBridge() && startVoiceInput()) {
-      nativeDraftRef.current = ''
-      setListening(true)
+    // Android 安装版：WebView 没有 Web Speech API，走原生通道。
+    if (hasNativeBridge()) {
+      const config = loadVoiceConfig()
+      // 既没有系统识别服务、也没配在线转写，就在输入框上方让用户填一次 Key。
+      if (!config.apiKey && !hasSystemSpeech()) {
+        setVoiceKeyDraft('')
+        setVoiceBaseDraft(config.baseUrl || VOICE_DEFAULT.baseUrl)
+        setVoiceSetupOpen(true)
+        return
+      }
+      startNativeVoice()
       return
     }
     const Recognition = window.SpeechRecognition || window.webkitSpeechRecognition
@@ -232,8 +266,33 @@ export default function Composer({
     }
   }
 
+  // 语音转写配置同步给原生层（改了设置页里的 Key 不用重启 App）。
+  useEffect(() => {
+    const push = () => {
+      if (!hasNativeBridge()) return
+      const config = loadVoiceConfig()
+      if (!config.apiKey) { setVoiceConfig({ endpoint: '', apiKey: '', model: '' }); return }
+      setVoiceConfig({ endpoint: voiceEndpoint(config.baseUrl), apiKey: config.apiKey, model: config.model })
+    }
+    push()
+    const handler = () => push()
+    window.addEventListener('dsc-voice-config', handler)
+    window.addEventListener('storage', handler)
+    return () => {
+      window.removeEventListener('dsc-voice-config', handler)
+      window.removeEventListener('storage', handler)
+    }
+  }, [])
+
   useEffect(() => onNativeEvent((payload) => {
     if (!payload?.type?.startsWith('voice-')) return
+    if (payload.type === 'voice-info') {
+      if (payload.text === 'permission-request') notify?.('正在请求录音权限，点「允许」就能说话啦', 'info', 3600)
+      else if (payload.text === 'recording') notify?.('正在录音，再点一次麦克风结束', 'info', 3000)
+      else if (payload.text === 'transcribing') notify?.('正在转成文字…', 'info', 2600)
+      else if (payload.text === 'system-panel') notify?.('打开系统语音面板，说完就回来自动填', 'info', 3000)
+      return
+    }
     if (payload.type === 'voice-partial' || payload.type === 'voice-result') {
       const text = payload.text || ''
       if (text) {
@@ -249,6 +308,16 @@ export default function Composer({
       const reason = payload.text || ''
       if (reason === 'permission') notify?.('麦克风权限被拒绝了，请到系统设置里允许 DeepSleep 录音', 'error', 4200)
       else if (reason === 'unavailable') notify?.('这台设备没有可用的语音识别服务，可以先安装「Google 语音服务」或系统语音助手', 'error', 4200)
+      else if (reason === 'cancel') notify?.('已取消语音输入', 'info')
+      else if (reason === 'empty' || reason === 'code:7') notify?.('没听清，再说一次试试', 'info')
+      else if (reason === 'code:6') notify?.('没听到声音，靠近麦克风再说一次', 'info')
+      else if (reason === 'code:5') notify?.('系统语音服务在忙，等一会儿再试', 'info')
+      else if (reason === 'code:2' || reason === 'code:1' || reason === 'code:3') notify?.('网络不给力，语音识别需要联网', 'error', 3600)
+      else if (reason === 'key-invalid') notify?.('语音转写的 Key 不对，去「设置 → 语音输入」里检查一下', 'error', 4600)
+      else if (reason === 'key-forbidden') notify?.('语音转写 Key 没权限或余额不足', 'error', 4600)
+      else if (reason === 'endpoint-404') notify?.('语音转写地址不对，应该填到 /v1 那一级', 'error', 4600)
+      else if (reason === 'rate-limit') notify?.('语音转写太频繁了，缓一下再试', 'info')
+      else if (reason.startsWith('asr:') || reason.startsWith('record:')) notify?.(`语音转写失败：${reason.slice(reason.indexOf(':') + 1)}`, 'error', 4200)
       else notify?.(`语音识别失败（${reason}），请重试`, 'error')
     }
   }), [notify])
@@ -269,6 +338,44 @@ export default function Composer({
   return (
     <div className={cn('composer-dock', focused && 'is-focused')} ref={rootRef}>
       <div className="composer-max">
+        {voiceSetupOpen && (
+          <div className="popover voice-setup">
+            <div className="voice-setup-head">
+              <Mic size={14} strokeWidth={1.6} />
+              <span>{t('语音输入')}</span>
+              <button type="button" className="voice-setup-close" onClick={() => setVoiceSetupOpen(false)} aria-label={t('关闭')}>
+                <X size={13} />
+              </button>
+            </div>
+            <p className="voice-setup-hint">
+              {t('这台手机没有系统语音识别。填一次语音转写 Key（OpenAI 兼容接口，只存本机），以后点麦克风就能直接说话。')}
+            </p>
+            <input
+              className="voice-setup-input"
+              type="password"
+              value={voiceKeyDraft}
+              onChange={(event) => setVoiceKeyDraft(event.target.value)}
+              placeholder={t('语音转写 API Key')}
+              autoComplete="off"
+              spellCheck={false}
+            />
+            <input
+              className="voice-setup-input"
+              value={voiceBaseDraft}
+              onChange={(event) => setVoiceBaseDraft(event.target.value)}
+              placeholder={VOICE_DEFAULT.baseUrl}
+              spellCheck={false}
+            />
+            <div className="voice-setup-actions">
+              <button type="button" className="voice-setup-skip" onClick={() => { setVoiceSetupOpen(false); notify?.('那先用键盘聊，想开语音再点麦克风', 'info') }}>
+                {t('先不用')}
+              </button>
+              <button type="button" className="voice-setup-go" onClick={saveVoiceKeyAndTalk}>
+                {t('保存并说话')}
+              </button>
+            </div>
+          </div>
+        )}
         {attachOpen && (
           <div className="popover attach-popover">
             <button type="button" className="menu-item" onClick={openFilePicker}>

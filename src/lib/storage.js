@@ -142,6 +142,50 @@ export function maskKey(key) {
   return `${key.slice(0, 6)}••••••${key.slice(-4)}`
 }
 
+/* ------------------------- 语音输入（在线转写） ------------------------- */
+
+const VOICE_KEY = 'dsc.voice.asr'
+/** 默认走硅基流动 SenseVoice：便宜、中文准，Key 填上就能用。 */
+export const VOICE_DEFAULT = {
+  baseUrl: 'https://api.siliconflow.cn',
+  model: 'FunAudioLLM/SenseVoiceSmall',
+}
+
+export function loadVoiceConfig() {
+  try {
+    const raw = localStorage.getItem(VOICE_KEY)
+    const parsed = raw ? JSON.parse(raw) : null
+    return {
+      baseUrl: (parsed && typeof parsed.baseUrl === 'string' && parsed.baseUrl) || VOICE_DEFAULT.baseUrl,
+      model: (parsed && typeof parsed.model === 'string' && parsed.model) || VOICE_DEFAULT.model,
+      apiKey: (parsed && typeof parsed.apiKey === 'string' && parsed.apiKey) || '',
+    }
+  } catch {
+    return { ...VOICE_DEFAULT, apiKey: '' }
+  }
+}
+
+export function saveVoiceConfig(config) {
+  try {
+    localStorage.setItem(VOICE_KEY, JSON.stringify({
+      baseUrl: (config.baseUrl || VOICE_DEFAULT.baseUrl).trim(),
+      model: (config.model || VOICE_DEFAULT.model).trim(),
+      apiKey: (config.apiKey || '').trim(),
+    }))
+    return true
+  } catch {
+    return false
+  }
+}
+
+/** 接口地址 → 真正的转写端点（允许直接粘 /v1 或完整 URL）。 */
+export function voiceEndpoint(baseUrl) {
+  const base = String(baseUrl || VOICE_DEFAULT.baseUrl).trim().replace(/\/+$/, '')
+  if (/\/audio\/transcriptions$/.test(base)) return base
+  if (/\/v1$/.test(base)) return `${base}/audio/transcriptions`
+  return `${base}/v1/audio/transcriptions`
+}
+
 /* ------------------------- 通用附加数据（看板娘模型等） ------------------------- */
 
 export async function loadAux(key) {

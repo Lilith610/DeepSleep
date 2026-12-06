@@ -532,28 +532,78 @@ public class DeviceBridge {
         }
     }
 
+    /* ---------------------- 公告 / 更新提醒 ---------------------- */
+
+    /** App 内拉公告：后台线程取，取到就回推 notice-items 事件（App 内弹窗用）。 */
+    @JavascriptInterface
+    public void requestNotices() {
+        httpExecutor.execute(() -> {
+            try {
+                org.json.JSONArray all = NoticeCenter.load(activity);
+                org.json.JSONArray fresh = NoticeCenter.takeUnshown(activity, all);
+                NoticeCenter.notifyNew(activity, all);
+                org.json.JSONObject payload = new org.json.JSONObject();
+                payload.put("type", "notice-items");
+                payload.put("items", fresh);
+                emit(payload);
+            } catch (Throwable error) {
+                // 没网就不打扰用户，下一轮再说
+            }
+        });
+    }
+
     /* ---------------------- 语音输入（SpeechRecognizer） ---------------------- */
 
     private SpeechRecognizer recognizer;
-    private static final int RECORD_AUDIO_REQUEST = 4802;
+    static final int RECORD_AUDIO_REQUEST = 4802;
+    /** 没有内置识别服务时走系统语音面板的 requestCode。 */
+    static final int VOICE_INTENT_REQUEST = 4803;
+    private volatile boolean pendingVoiceStart = false;
 
     /**
      * WebView 里没有 Web Speech API，这里用系统 SpeechRecognizer。
-     * 结果通过 window.DeepSleepNativeEvent({type:"voice-result"/"voice-error"}) 回传。
+     * 没有识别服务（很多国行 ROM 没装 Google 语音）时退化到系统语音输入面板。
+     * 结果通过 window.DeepSleepNativeEvent({type:"voice-*"}) 回传。
      */
     @JavascriptInterface
     public boolean startVoiceInput() {
         if (ContextCompat.checkSelfPermission(activity, Manifest.permission.RECORD_AUDIO)
                 != PackageManager.PERMISSION_GRANTED) {
+            // 别直接告诉前端「不行」，先申请权限，授权后自动接着录。
+            pendingVoiceStart = true;
+            emitSimple("voice-info", "permission-request");
             activity.runOnUiThread(() -> activity.requestPermissions(
                     new String[]{Manifest.permission.RECORD_AUDIO}, RECORD_AUDIO_REQUEST));
-            emitSimple("voice-error", "permission");
-            return false;
+            return true;
         }
-        if (!SpeechRecognizer.isRecognitionAvailable(activity)) {
+        return startVoiceInternal();
+    }
+
+    /** 录音权限回调：授权了就自动继续，不用用户再点一次麦克风。 */
+    void onAudioPermissionResult(boolean granted) {
+        if (!pendingVoiceStart) return;
+        pendingVoiceStart = false;
+        if (granted) startVoiceInternal();
+        else emitSimple("voice-error", "permission");
+    }
+
+    private boolean startVoiceInternal() {
+        if (!asrUrl.isEmpty()) return startRecording();
+        boolean available;
+        try {
+            available = SpeechRecognizer.isRecognitionAvailable(activity);
+        } catch (Throwable ignored) {
+            available = false;
+        }
+        if (!available) {
+            if (startSystemVoicePanel()) {
+                emitSimple("voice-info", "system-panel");
+                return true;
+            }
             emitSimple("voice-error", "unavailable");
             return false;
         }
+        voiceMode = VOICE_MODE_SYSTEM;
         activity.runOnUiThread(() -> {
             try {
                 if (recognizer != null) {
@@ -578,7 +628,8 @@ public class DeviceBridge {
                         ArrayList<String> list = results == null ? null
                                 : results.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION);
                         String text = (list == null || list.isEmpty()) ? "" : list.get(0);
-                        emitSimple("voice-result", text);
+                        if (text == null || text.trim().isEmpty()) emitSimple("voice-error", "empty");
+                        else emitSimple("voice-result", text);
                     }
 
                     @Override
@@ -604,8 +655,39 @@ public class DeviceBridge {
         return true;
     }
 
+    /** 没有内置识别服务时，唤起系统语音输入面板（有识别服务就能用）。 */
+    private boolean startSystemVoicePanel() {
+        try {
+            Intent intent = new Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH);
+            intent.putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM);
+            intent.putExtra(RecognizerIntent.EXTRA_LANGUAGE, Locale.CHINA.toLanguageTag());
+            intent.putExtra(RecognizerIntent.EXTRA_PROMPT, "请说话…");
+            activity.startActivityForResult(intent, VOICE_INTENT_REQUEST);
+            return true;
+        } catch (Throwable ignored) {
+            return false;
+        }
+    }
+
+    /** 系统语音面板的结果回传。 */
+    void onVoiceIntentResult(int resultCode, Intent data) {
+        ArrayList<String> list = data == null ? null : data.getStringArrayListExtra(RecognizerIntent.EXTRA_RESULTS);
+        if (list == null || list.isEmpty()) {
+            emitSimple("voice-error", resultCode == android.app.Activity.RESULT_OK ? "empty" : "cancel");
+            return;
+        }
+        String text = list.get(0);
+        if (text == null || text.trim().isEmpty()) emitSimple("voice-error", "empty");
+        else emitSimple("voice-result", text);
+    }
+
     @JavascriptInterface
     public void stopVoiceInput() {
+        if (voiceMode == VOICE_MODE_RECORD) {
+            activity.runOnUiThread(this::stopRecordingAndTranscribe);
+            return;
+        }
+        voiceMode = VOICE_MODE_NONE;
         activity.runOnUiThread(() -> {
             try {
                 if (recognizer != null) {
@@ -617,6 +699,178 @@ public class DeviceBridge {
                 // ignore
             }
         });
+    }
+
+    /* ---------------------- 语音输入：录音 + 在线转写 ---------------------- */
+
+    private static final int VOICE_MODE_NONE = 0;
+    private static final int VOICE_MODE_SYSTEM = 1;
+    private static final int VOICE_MODE_RECORD = 2;
+    private volatile int voiceMode = VOICE_MODE_NONE;
+    private android.media.MediaRecorder recorder;
+    private java.io.File recordFile;
+    /** 在线转写配置，由前端 setVoiceConfig 推进来（Key 只存在本机，不进日志）。 */
+    private volatile String asrUrl = "";
+    private volatile String asrKey = "";
+    private volatile String asrModel = "";
+
+    /** 前端据此决定：能走系统识别就别烦用户填 Key。 */
+    @JavascriptInterface
+    public boolean hasSystemSpeech() {
+        try {
+            return SpeechRecognizer.isRecognitionAvailable(activity);
+        } catch (Throwable ignored) {
+            return false;
+        }
+    }
+
+    @JavascriptInterface
+    public void setVoiceConfig(String url, String key, String model) {
+        asrUrl = url == null ? "" : url.trim();
+        asrKey = key == null ? "" : key.trim();
+        asrModel = model == null ? "" : model.trim();
+    }
+
+    /** 录一段音，松手后上传转写。 */
+    private boolean startRecording() {
+        try {
+            if (recorder != null) cleanupRecorder();
+            recordFile = new java.io.File(activity.getCacheDir(), "voice-input.m4a");
+            if (recordFile.exists()) recordFile.delete();
+            recorder = Build.VERSION.SDK_INT >= 31
+                    ? new android.media.MediaRecorder(activity)
+                    : new android.media.MediaRecorder();
+            recorder.setAudioSource(android.media.MediaRecorder.AudioSource.MIC);
+            recorder.setOutputFormat(android.media.MediaRecorder.OutputFormat.MPEG_4);
+            recorder.setAudioEncoder(android.media.MediaRecorder.AudioEncoder.AAC);
+            recorder.setAudioSamplingRate(16000);
+            recorder.setAudioEncodingBitRate(32000);
+            recorder.setAudioChannels(1);
+            recorder.setOutputFile(recordFile.getAbsolutePath());
+            recorder.prepare();
+            recorder.start();
+            voiceMode = VOICE_MODE_RECORD;
+            emitSimple("voice-info", "recording");
+            return true;
+        } catch (Throwable error) {
+            cleanupRecorder();
+            voiceMode = VOICE_MODE_NONE;
+            emitSimple("voice-error", "record:" + describeVoiceError(error));
+            return false;
+        }
+    }
+
+    private void cleanupRecorder() {
+        try {
+            if (recorder != null) {
+                recorder.reset();
+                recorder.release();
+            }
+        } catch (Throwable ignored) {
+            // ignore
+        } finally {
+            recorder = null;
+        }
+    }
+
+    private void stopRecordingAndTranscribe() {
+        final java.io.File file = recordFile;
+        try {
+            if (recorder != null) recorder.stop();
+        } catch (Throwable ignored) {
+            // 太短会抛 stop failed，下面按空结果处理
+        }
+        cleanupRecorder();
+        voiceMode = VOICE_MODE_NONE;
+        if (file == null || !file.exists() || file.length() < 1500) {
+            emitSimple("voice-error", "empty");
+            return;
+        }
+        emitSimple("voice-info", "transcribing");
+        httpExecutor.execute(() -> {
+            try {
+                String text = transcribe(file);
+                if (text == null || text.trim().isEmpty()) emitSimple("voice-error", "empty");
+                else emitSimple("voice-result", text.trim());
+            } catch (Throwable error) {
+                emitSimple("voice-error", "asr:" + describeVoiceError(error));
+            } finally {
+                // 音频用完就删，别在缓存里留隐私
+                try { file.delete(); } catch (Throwable ignored) { /* ignore */ }
+            }
+        });
+    }
+
+    /** OpenAI 兼容的 multipart 上传，返回转写文本。 */
+    private String transcribe(java.io.File file) throws Exception {
+        String boundary = "----DeepSleepVoice" + System.currentTimeMillis();
+        java.net.URL url = new java.net.URL(asrUrl);
+        HttpURLConnection conn = (HttpURLConnection) url.openConnection();
+        conn.setRequestMethod("POST");
+        conn.setDoOutput(true);
+        conn.setConnectTimeout(15000);
+        conn.setReadTimeout(60000);
+        conn.setRequestProperty("Content-Type", "multipart/form-data; boundary=" + boundary);
+        if (!asrKey.isEmpty()) conn.setRequestProperty("Authorization", "Bearer " + asrKey);
+
+        try (java.io.OutputStream out = conn.getOutputStream()) {
+            writeField(out, boundary, "model", asrModel.isEmpty() ? "whisper-1" : asrModel);
+            writeField(out, boundary, "language", "zh");
+            writeField(out, boundary, "response_format", "json");
+            out.write(("--" + boundary + "\r\n").getBytes(StandardCharsets.UTF_8));
+            out.write(("Content-Disposition: form-data; name=\"file\"; filename=\"voice.m4a\"\r\n").getBytes(StandardCharsets.UTF_8));
+            out.write("Content-Type: audio/m4a\r\n\r\n".getBytes(StandardCharsets.UTF_8));
+            try (InputStream in = new java.io.FileInputStream(file)) {
+                byte[] buffer = new byte[8192];
+                int read;
+                while ((read = in.read(buffer)) > 0) out.write(buffer, 0, read);
+            }
+            out.write(("\r\n--" + boundary + "--\r\n").getBytes(StandardCharsets.UTF_8));
+            out.flush();
+        }
+
+        int code = conn.getResponseCode();
+        InputStream stream = code >= 400 ? conn.getErrorStream() : conn.getInputStream();
+        StringBuilder body = new StringBuilder();
+        if (stream != null) {
+            try (BufferedReader reader = new BufferedReader(new InputStreamReader(stream, StandardCharsets.UTF_8))) {
+                String line;
+                while ((line = reader.readLine()) != null) body.append(line);
+            }
+        }
+        conn.disconnect();
+        if (code >= 400) {
+            String detail = body.toString();
+            if (detail.length() > 180) detail = detail.substring(0, 180);
+            throw new IllegalStateException("HTTP " + code + " " + detail);
+        }
+        return extractJsonString(body.toString(), "text");
+    }
+
+    private void writeField(java.io.OutputStream out, String boundary, String name, String value) throws java.io.IOException {
+        out.write(("--" + boundary + "\r\n").getBytes(StandardCharsets.UTF_8));
+        out.write(("Content-Disposition: form-data; name=\"" + name + "\"\r\n\r\n").getBytes(StandardCharsets.UTF_8));
+        out.write((value + "\r\n").getBytes(StandardCharsets.UTF_8));
+    }
+
+    private String extractJsonString(String json, String key) {
+        try {
+            JSONObject object = new JSONObject(json);
+            return object.optString(key, "");
+        } catch (Throwable ignored) {
+            return "";
+        }
+    }
+
+    /** 把异常翻成人话，前端直接显示。 */
+    private String describeVoiceError(Throwable error) {
+        String message = error == null ? "" : String.valueOf(error.getMessage());
+        if (message.isEmpty()) message = error == null ? "unknown" : error.getClass().getSimpleName();
+        if (message.toLowerCase(Locale.US).contains("http 401") || message.contains("HTTP 401")) return "key-invalid";
+        if (message.contains("HTTP 402") || message.contains("HTTP 403")) return "key-forbidden";
+        if (message.contains("HTTP 404")) return "endpoint-404";
+        if (message.contains("HTTP 429")) return "rate-limit";
+        return message;
     }
 
     private void emitSimple(String type, String payload) {

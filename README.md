@@ -145,10 +145,42 @@ samples/            示例导入数据
 
 ## 反馈与共建
 
-- QQ 群：**577355362**
+- QQ 群：**657052934**
 - 开发者 QQ：**3647054972**
 - 想自己改：fork 之后按上面的构建步骤来，`android/build.sh` 里有一份可直接用的构建脚本模板
 
 ## License
 
 [MIT](LICENSE) © DeepSleep contributors
+
+
+## 公告与更新提醒（announcements.json）
+
+App 每 6 小时在后台拉一次仓库根目录的 `announcements.json`，新条目会直接发系统通知，
+**App 没打开也能收到**；下次打开 App 还会弹一次卡片。
+
+发公告只需要改这个文件再 push：
+
+```json
+{
+  "items": [
+    {
+      "id": "2026-12-07-notice-online",
+      "title": "标题",
+      "body": "正文，支持换行",
+      "url": "https://github.com/Lilith610/DeepSleep",
+      "kind": "notice"
+    }
+  ]
+}
+```
+
+- `id` 唯一即可，改过内容的旧 id 不会重复打扰（想重推就换新 id）。
+- `kind` 写 `notice` 是普通公告，写 `update` 会显示成「版本更新」。
+- GitHub release 比本地版本新时，也会自动生成一条更新通知，不用手写。
+
+## 语音输入
+
+安卓 WebView 没有浏览器语音接口，所以走原生：优先系统 SpeechRecognizer / 系统语音面板；
+设备没有识别服务时，改用「录音 + 在线转写」，转写配置在聊天框点麦克风时填一次（只存本机，
+OpenAI 兼容的 `/audio/transcriptions`，默认硅基流动 SenseVoice）。

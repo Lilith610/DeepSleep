@@ -145,7 +145,39 @@ export function onNativeEvent(listener) {
   return () => nativeListeners.delete(listener)
 }
 
+/* ---------------------------- 公告 / 通知 ---------------------------- */
+
+/** 找原生要「还没在 App 里弹过」的公告，结果通过 notice-items 事件回来。 */
+export function requestNotices() {
+  if (!hasNativeBridge() || typeof window.DeepSleepAndroid?.requestNotices !== 'function') return false
+  try {
+    window.DeepSleepAndroid.requestNotices()
+    return true
+  } catch {
+    return false
+  }
+}
+
 /* ---------------------------- 语音输入 / 朗读 ---------------------------- */
+
+/**
+ * 把在线转写配置推给原生层（只在 Android 安装版里有效）。
+ * 没配 Key 时原生会退回系统 SpeechRecognizer。
+ */
+export function setVoiceConfig(config = {}) {
+  const bridge = typeof window !== 'undefined' ? window.DeepSleepAndroid : null
+  if (typeof bridge?.setVoiceConfig !== 'function') return false
+  try {
+    bridge.setVoiceConfig(config.endpoint || '', config.apiKey || '', config.model || '')
+    return true
+  } catch {
+    return false
+  }
+}
+
+export function hasSystemSpeech() {
+  try { return Boolean(window.DeepSleepAndroid?.hasSystemSpeech?.()) } catch { return false }
+}
 
 export function startVoiceInput() {
   if (typeof window.DeepSleepAndroid?.startVoiceInput !== 'function') return false

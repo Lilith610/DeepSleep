@@ -13,6 +13,9 @@
 
 .mascot-figure {
   pointer-events: auto;
+  touch-action: none;
+  user-select: none;
+  -webkit-user-select: none;
   display: block;
   border: 0;
   padding: 0;
@@ -40,6 +43,17 @@
   height: auto;
   object-fit: contain;
   animation: mascot-custom-bob 4.6s ease-in-out infinite;
+}
+
+.mascot-dock.is-placed {
+  right: auto;
+  bottom: auto;
+}
+
+.mascot-dock.is-dragging .mascot-figure {
+  animation: none;
+  cursor: grabbing;
+  filter: drop-shadow(0 16px 26px rgba(20, 40, 80, 0.38));
 }
 
 .mascot-figure.is-bounce {
@@ -295,9 +309,10 @@ html[data-theme="light"] .mascot-custom-row {
 
 .mascot-canvas {
   display: block;
-  width: calc(136px * var(--mascot-scale, 1));
-  height: auto;
   border-radius: 4px;
+  /* 宽高由组件按缩放比内联写入，这里的兜底只在脚本出错时生效 */
+  width: calc(150px * var(--mascot-scale, 1));
+  height: auto;
 }
 
 .mascot-mode-row {

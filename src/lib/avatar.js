@@ -44,7 +44,7 @@ export function readAvatarFile(file, size = 256) {
 }
 
 /** QQ 加群 / 加好友的深链，优先用 App 唤起，失败退回网页。 */
-export const QQ_GROUP = '577355362'
+export const QQ_GROUP = '657052934'
 export const QQ_DEVELOPER = '3647054972'
 
 export function qqGroupUrl(uin = QQ_GROUP) {
