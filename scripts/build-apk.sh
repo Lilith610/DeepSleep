@@ -17,7 +17,8 @@ if [ "${SKIP_WEB:-0}" != "1" ]; then
     rm -rf android/app/src/main/assets/www
     mkdir -p android/app/src/main/assets/www
     cp standalone/DeepSleep.html android/app/src/main/assets/www/index.html
-    cp dist/logo.svg android/app/src/main/assets/www/logo.svg )
+    cp dist/logo.svg android/app/src/main/assets/www/logo.svg
+    cp -r dist/live2d android/app/src/main/assets/www/live2d )
 fi
 
 # 2) 编译 APK

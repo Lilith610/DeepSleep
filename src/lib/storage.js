@@ -141,3 +141,17 @@ export function maskKey(key) {
   if (key.length <= 10) return `${key.slice(0, 3)}••••`
   return `${key.slice(0, 6)}••••••${key.slice(-4)}`
 }
+
+/* ------------------------- 通用附加数据（看板娘模型等） ------------------------- */
+
+export async function loadAux(key) {
+  try { return await readKey(key) } catch { return null }
+}
+
+export async function saveAux(key, value) {
+  try { await writeKey(key, value); return true } catch { return false }
+}
+
+export async function removeAux(key) {
+  try { await deleteKey(key); return true } catch { return false }
+}

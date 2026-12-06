@@ -44,8 +44,13 @@ import rikka.shizuku.Shizuku;
  */
 public class DeviceBridge {
     private static final int SHIZUKU_REQUEST_CODE = 4701;
-    /** 单条 shell 命令的硬上限：超过就强杀，别让界面干等。 */
-    private static final long COMMAND_TIMEOUT_MS = 12_000L;
+    /** 单条 shell 命令的默认上限；前端可传 timeout_ms 放宽到 MAX_COMMAND_TIMEOUT_MS。 */
+    private static final long COMMAND_TIMEOUT_MS = 45_000L;
+    private static final long MAX_COMMAND_TIMEOUT_MS = 120_000L;
+    /** 回传给前端的输出上限，双侧都要有，别让一条 cat 把内存和上下文撑爆。 */
+    private static final int MAX_TOOL_OUTPUT_CHARS = 200_000;
+    /** 记住上次成功过的通道，避免每条命令都先去试 su/Shizuku 白等几秒。 */
+    private volatile String preferredChannel = "";
     private final MainActivity activity;
     private final WebView webView;
     private final ExecutorService executor = Executors.newSingleThreadExecutor();
@@ -982,7 +987,7 @@ public class DeviceBridge {
                 cancelRequested = false;
                 boolean finished = false;
                 boolean cancelled = false;
-                long deadline = System.currentTimeMillis() + COMMAND_TIMEOUT_MS;
+                long deadline = System.currentTimeMillis() + commandTimeoutMs;
                 while (true) {
                     if (proc.waitFor(120, TimeUnit.MILLISECONDS)) { finished = true; break; }
                     if (cancelRequested) { cancelled = true; break; }

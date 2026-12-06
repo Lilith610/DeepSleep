@@ -1161,3 +1161,91 @@ html[data-theme="light"] .ds-share-icon {
   color: var(--text, #ece9f4);
   border-color: color-mix(in srgb, var(--accent, #7c6cff) 42%, transparent);
 }
+
+
+/* ------------------------- 就地编辑（原气泡上增删） ------------------------- */
+.ds-inline-edit {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  width: 100%;
+  animation: ds-msg-spring-in 0.26s var(--ds-spring, cubic-bezier(0.34, 1.56, 0.64, 1)) both;
+}
+
+.message-user .ds-inline-edit { align-items: flex-end; }
+
+.ds-inline-editor {
+  outline: none;
+  cursor: text;
+  white-space: pre-wrap;
+  word-break: break-word;
+  caret-color: var(--brand);
+  border: 1px solid var(--selected-edge);
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--brand) 14%, transparent);
+  transition: box-shadow 0.24s var(--ds-spring, cubic-bezier(0.34, 1.56, 0.64, 1)),
+    border-color 0.2s ease;
+}
+
+/* 用户气泡：保持原来的右对齐胶囊造型，只多一点编辑态高亮 */
+.ds-inline-editor.user-bubble {
+  max-width: 100%;
+  min-width: 120px;
+  padding: 10px 13px;
+  border-radius: 16px 16px 6px 16px;
+}
+
+/* 助手正文：跟正文同一套排版，宽度不跳 */
+.ds-inline-editor.ds-inline-editor-ai {
+  width: 100%;
+  padding: 8px 10px;
+  border-radius: 12px;
+  background: var(--glass-bg);
+  font-size: 13.5px;
+  line-height: 1.78;
+  color: var(--text-primary);
+  max-height: 46vh;
+  overflow-y: auto;
+}
+
+.ds-inline-edit-actions {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 10px;
+  color: var(--text-faint);
+  animation: ds-version-in 0.2s var(--ds-smooth, ease) both;
+}
+
+.ds-inline-edit-count { font-variant-numeric: tabular-nums; }
+
+.ds-inline-edit-hint {
+  margin-right: auto;
+  opacity: 0.62;
+}
+
+.ds-inline-edit-cancel,
+.ds-inline-edit-save {
+  border-radius: 9px;
+  padding: 4px 11px;
+  font-size: 11px;
+  transition: transform 0.22s var(--ds-spring, cubic-bezier(0.34, 1.56, 0.64, 1)),
+    background 0.18s ease, color 0.18s ease;
+}
+
+.ds-inline-edit-cancel {
+  border: 1px solid var(--line);
+  color: var(--text-muted);
+  background: transparent;
+}
+
+.ds-inline-edit-cancel:hover { color: var(--text-primary); background: var(--glass-hover); }
+
+.ds-inline-edit-save {
+  border: 0;
+  color: #fff;
+  background: var(--brand);
+  box-shadow: 0 4px 14px color-mix(in srgb, var(--brand) 34%, transparent);
+}
+
+.ds-inline-edit-save:active:not(:disabled) { transform: scale(0.93); }
+.ds-inline-edit-save:disabled { opacity: 0.42; box-shadow: none; }

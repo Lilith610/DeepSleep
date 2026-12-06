@@ -29,12 +29,14 @@ import {
   Monitor,
   Moon,
   MessageCircle,
+  Pencil,
   Music2,
   RefreshCw,
   ShieldCheck,
   Sun,
   Trash2,
   UploadCloud,
+  Wallet,
   UserPlus,
   Users,
   Wifi,
@@ -44,10 +46,12 @@ import BrandMark from './BrandMark.jsx'
 import SegmentedControl from './SegmentedControl.jsx'
 import GenSettings from './GenSettings.jsx'
 import { clearAvatar, loadAvatar, openExternal, qqFriendUrl, qqGroupUrl, readAvatarFile, saveAvatar, QQ_DEVELOPER, QQ_GROUP } from '../lib/avatar.js'
-import { testConnection } from '../lib/api.js'
+import { fetchBalance, testConnection } from '../lib/api.js'
 import { applyGlassBlur, getGlassBlur, GLASS_MAX, GLASS_MIN } from '../lib/glass.js'
 import { useEscape } from '../lib/hooks.js'
 import { LANGUAGES, useI18n } from '../i18n/I18nContext.jsx'
+import { useAccountName } from '../lib/account.js'
+import { MASCOT_MODEL_MAX, readMascotFile, saveMascotModel, useMascotConfig } from '../lib/mascot.js'
 import { THEME_OPTIONS, useTheme } from '../theme/ThemeContext.jsx'
 import {
   appDirPath,
@@ -68,6 +72,7 @@ import '../app-settings.css'
 
 const THEME_ICONS = { dark: Moon, light: Sun, system: Monitor, custom: ImageIcon }
 const DSHA_URL = 'https://github.com/DSH-APP/DSHA'
+const RECHARGE_URL = 'https://platform.deepseek.com/top_up'
 
 const WORK_IMAGE_EXT = new Set(['png', 'jpg', 'jpeg', 'gif', 'webp', 'bmp', 'svg', 'avif', 'heic', 'ico'])
 const WORK_VIDEO_EXT = new Set(['mp4', 'mov', 'webm', 'mkv', 'avi', 'm4v', '3gp'])
@@ -164,6 +169,14 @@ export default function SettingsPage({
   const [glassBlur, setGlassBlur] = useState(getGlassBlur)
   const [avatar, setAvatar] = useState(loadAvatar)
   const avatarInputRef = useRef(null)
+  const [accountName, setAccountName] = useAccountName()
+  const [editingName, setEditingName] = useState(false)
+  const [nameDraft, setNameDraft] = useState('')
+  const [balance, setBalance] = useState({ status: 'idle', data: null, error: '' })
+  const [mascot, updateMascot] = useMascotConfig()
+  const [mascotBusy, setMascotBusy] = useState(false)
+  const mascotInputRef = useRef(null)
+  const mascotModelRef = useRef(null)
 
   const handleAvatarPick = async (event) => {
     const file = event.target.files?.[0]
@@ -178,6 +191,53 @@ export default function SettingsPage({
     } catch (error) {
       notify?.(error.message || t('头像处理失败'), 'error')
     }
+  }
+
+  const handleMascotPick = async (event) => {
+    const file = event.target.files?.[0]
+    event.target.value = ''
+    if (!file) return
+    setMascotBusy(true)
+    try {
+      const dataUrl = await readMascotFile(file)
+      updateMascot({ mode: 'image', customSrc: dataUrl, customName: file.name || '' })
+      notify?.(t('看板娘已更换'), 'success')
+    } catch (error) {
+      notify?.(error.message || t('看板娘导入失败'), 'error', 4200)
+    } finally {
+      setMascotBusy(false)
+    }
+  }
+
+  const handleMascotModelPick = async (event) => {
+    const file = event.target.files?.[0]
+    event.target.value = ''
+    if (!file) return
+    if (!/\.zip$/i.test(file.name)) {
+      notify?.(t('请选择 .zip 格式的 Live2D 模型包'), 'error', 4200)
+      return
+    }
+    if (file.size > MASCOT_MODEL_MAX) {
+      notify?.(t('模型包太大了，请控制在 24MB 以内'), 'error', 4200)
+      return
+    }
+    setMascotBusy(true)
+    try {
+      const buffer = await file.arrayBuffer()
+      const ok = await saveMascotModel(buffer, file.name)
+      if (!ok) throw new Error(t('模型保存失败，可能是本机空间不足'))
+      updateMascot({ mode: 'custom', customModel: file.name })
+      notify?.(t('自定义 Live2D 模型已启用'), 'success')
+    } catch (error) {
+      notify?.(error.message || t('模型导入失败'), 'error', 4200)
+    } finally {
+      setMascotBusy(false)
+    }
+  }
+
+  const useOfficialMascot = () => {
+    updateMascot({ mode: 'official' })
+    notify?.(t('已切回官方形象'), 'info')
   }
 
   const openQq = (url, id) => {
@@ -299,10 +359,49 @@ export default function SettingsPage({
     setConfirmClear(false)
   }, [open, apiConfig])
 
+  useEffect(() => {
+    if (!open) return
+    if (apiConfig.apiKey) loadBalance(apiConfig.apiKey, apiConfig.baseUrl)
+    else setBalance({ status: 'idle', data: null, error: '' })
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [open, apiConfig.apiKey, apiConfig.baseUrl])
+
   if (!open) return null
 
   const messageCount = sessions.reduce((count, session) => count + (session.messages?.length || 0), 0)
   const importCount = sessions.filter((session) => session.imported).length
+
+  const balanceData = balance.data
+  const spent = balanceData
+    ? Math.max(0, (Number(balanceData.toppedUp) || 0) + (Number(balanceData.granted) || 0) - (Number(balanceData.total) || 0))
+    : 0
+  const money = (value) => {
+    const amount = Number(value) || 0
+    const currency = balanceData?.currency || 'CNY'
+    const symbol = currency === 'CNY' ? '¥' : (currency === 'USD' ? '$' : '')
+    return `${symbol}${amount.toFixed(2)}${symbol ? '' : ` ${currency}`}`
+  }
+
+  const loadBalance = async (apiKey = apiConfig.apiKey, url = apiConfig.baseUrl) => {
+    const token = String(apiKey || '').trim()
+    if (!token) {
+      setBalance({ status: 'idle', data: null, error: '' })
+      return
+    }
+    setBalance((current) => ({ ...current, status: 'loading', error: '' }))
+    try {
+      const data = await fetchBalance({ apiKey: token, baseUrl: url })
+      setBalance({ status: 'ready', data, error: '' })
+    } catch (error) {
+      setBalance({ status: 'error', data: null, error: error.message || t('余额读取失败') })
+    }
+  }
+
+  const commitName = () => {
+    const next = setAccountName(nameDraft)
+    setEditingName(false)
+    if (next !== accountName) notify?.(t('昵称已更新'), 'success')
+  }
 
   const save = () => {
     const normalized = baseUrl.trim().replace(/\/+$/, '')
@@ -313,6 +412,7 @@ export default function SettingsPage({
     }
     onSaveApiConfig({ apiKey: key.trim(), baseUrl: normalized, remember })
     notify?.(t('API 设置已保存'), 'success')
+    loadBalance(key.trim(), normalized)
   }
 
   const test = async () => {
@@ -533,7 +633,15 @@ export default function SettingsPage({
           className="hidden"
           onChange={handleAvatarPick}
         />
-        <button type="button" className="settings-account" onClick={() => document.getElementById('settings-api')?.scrollIntoView({ behavior: 'smooth', block: 'start' })}>
+        <div
+          className="settings-account"
+          role="button"
+          tabIndex={0}
+          onClick={() => document.getElementById('settings-api')?.scrollIntoView({ behavior: 'smooth', block: 'start' })}
+          onKeyDown={(event) => {
+            if (event.key === 'Enter') document.getElementById('settings-api')?.scrollIntoView({ behavior: 'smooth', block: 'start' })
+          }}
+        >
           <span
             className="avatar settings-avatar"
             role="button"
@@ -546,13 +654,43 @@ export default function SettingsPage({
             <span className="settings-avatar-edit">{t('换')}</span>
           </span>
           <div className="min-w-0 flex-1 text-left">
-            <div className="text-[14px] font-medium text-[var(--text-primary)]">{t('本地账号')}</div>
+            {editingName ? (
+              <input
+                className="settings-name-input"
+                value={nameDraft}
+                autoFocus
+                maxLength={24}
+                placeholder={t('输入昵称')}
+                onClick={(event) => event.stopPropagation()}
+                onChange={(event) => setNameDraft(event.target.value)}
+                onBlur={commitName}
+                onKeyDown={(event) => {
+                  event.stopPropagation()
+                  if (event.key === 'Enter') commitName()
+                  if (event.key === 'Escape') setEditingName(false)
+                }}
+              />
+            ) : (
+              <button
+                type="button"
+                className="settings-account-name"
+                title={t('点击修改昵称')}
+                onClick={(event) => {
+                  event.stopPropagation()
+                  setNameDraft(accountName)
+                  setEditingName(true)
+                }}
+              >
+                <span>{accountName}</span>
+                <Pencil size={10} strokeWidth={1.8} />
+              </button>
+            )}
             <div className="mt-[2px] text-[10px] text-[var(--text-muted)]">
               {apiConfig.apiKey ? t('DeepSeek API 已连接 · 数据仅保存在本机') : t('尚未配置 API Key')}
             </div>
           </div>
           <ChevronRight size={16} className="text-[var(--text-muted)]" />
-        </button>
+        </div>
 
         <section className="settings-section" id="settings-api">
           <div className="settings-label"><KeyRound size={13} />{t('DeepSeek API')}</div>
@@ -594,9 +732,56 @@ export default function SettingsPage({
             <button type="button" className="settings-button is-primary" onClick={save}>{t('保存')}</button>
           </div>
           <StatusLine status={testState} text={testMessage} />
+
+          <div className="settings-balance">
+            <div className="settings-balance-head">
+              <span><Wallet size={12} />{t('账户余额')}</span>
+              <button
+                type="button"
+                disabled={balance.status === 'loading'}
+                onClick={() => loadBalance(key.trim() || apiConfig.apiKey, baseUrl)}
+              >
+                {balance.status === 'loading'
+                  ? <Loader2 size={11} className="animate-spin" />
+                  : <RefreshCw size={11} />}
+                {t('刷新')}
+              </button>
+            </div>
+            {balance.status === 'idle' && (
+              <p className="settings-balance-empty">{t('填写 API Key 后可查看充值与消耗。')}</p>
+            )}
+            {balance.status === 'error' && (
+              <p className="settings-balance-empty is-error">{balance.error}</p>
+            )}
+            {balance.status === 'ready' && balanceData && (
+              <>
+                <div className="settings-balance-grid">
+                  <div>
+                    <span>{t('充值金额')}</span>
+                    <strong>{money(balanceData.toppedUp)}</strong>
+                  </div>
+                  <div>
+                    <span>{t('消耗金额')}</span>
+                    <strong>{money(spent)}</strong>
+                  </div>
+                  <div>
+                    <span>{t('剩余余额')}</span>
+                    <strong>{money(balanceData.total)}</strong>
+                  </div>
+                </div>
+                <button type="button" className="settings-balance-topup" onClick={() => handleOpenDownload(RECHARGE_URL)}>
+                  <Wallet size={12} />
+                  {t('去开放平台充值')}
+                  <ExternalLink size={10} />
+                </button>
+              </>
+            )}
+          </div>
+
           <div className="settings-note"><ShieldCheck size={11} />{t('Key 仅保存在浏览器 localStorage，不经过中间服务器。')}</div>
         </section>
 
+        <div className="settings-grid">
         <section className="settings-section">
           <div className="settings-label"><Sun size={13} />{t('外观')}</div>
           <SegmentedControl
@@ -645,6 +830,106 @@ export default function SettingsPage({
               )}
             </div>
           )}
+        </section>
+          <section className="settings-section">
+            <div className="settings-label"><Languages size={13} />{t('界面语言')}</div>
+          <SegmentedControl
+            options={languageOptions}
+            value={language}
+            onChange={setLanguage}
+            size="md"
+            ariaLabel={t('界面语言')}
+            />
+          </section>
+        </div>
+
+        <section className="settings-section">
+          <div className="settings-label"><ImageIcon size={13} />{t('看板娘')}</div>
+          <div className="mascot-setting-row">
+            <span>{t('显示看板娘')}</span>
+            <button
+              type="button"
+              role="switch"
+              aria-checked={mascot.enabled}
+              className={cn('mascot-switch', mascot.enabled && 'is-on')}
+              onClick={() => updateMascot({ enabled: !mascot.enabled })}
+            >
+              <i aria-hidden="true" />
+            </button>
+          </div>
+          <div className="settings-glass-row">
+            <div className="settings-glass-head">
+              <span>{t('大小')}</span>
+              <em>{Math.round((mascot.size || 1) * 100)}%</em>
+            </div>
+            <input
+              type="range"
+              min="60"
+              max="140"
+              step="5"
+              value={Math.round((mascot.size || 1) * 100)}
+              aria-label={t('看板娘大小')}
+              onChange={(event) => updateMascot({ size: Number(event.target.value) / 100 })}
+            />
+          </div>
+          <input
+            ref={mascotInputRef}
+            type="file"
+            accept="image/png,image/gif,image/webp,image/jpeg,image/avif"
+            className="hidden"
+            onChange={handleMascotPick}
+          />
+          <input
+            ref={mascotModelRef}
+            type="file"
+            accept=".zip,application/zip"
+            className="hidden"
+            onChange={handleMascotModelPick}
+          />
+          <div className="mascot-mode-row">
+            <span className={`mascot-mode ${mascot.mode === 'official' ? 'is-active' : ''}`}>
+              {t('官方 Live2D · 大肥鱼')}
+            </span>
+            <span className={`mascot-mode ${mascot.mode === 'custom' ? 'is-active' : ''}`}>
+              {t('自定义 Live2D')}
+            </span>
+            <span className={`mascot-mode ${mascot.mode === 'image' ? 'is-active' : ''}`}>
+              {t('自定义图片')}
+            </span>
+          </div>
+          <div className="mascot-custom-row">
+            <div className="mascot-custom-thumb">
+              {mascot.mode === 'image' && mascot.customSrc ? <img src={mascot.customSrc} alt="" /> : <span>鱼</span>}
+            </div>
+            <div className="min-w-0 flex-1">
+              <div className="mascot-custom-name">
+                {mascot.mode === 'custom'
+                  ? (mascot.customModel || t('自定义 Live2D 模型'))
+                  : mascot.mode === 'image'
+                    ? (mascot.customName || t('自定义形象'))
+                    : t('官方形象 · 大肥鱼')}
+              </div>
+              <small className="mascot-custom-hint">
+                {mascot.mode === 'custom' ? t('Cubism 3/4 模型包（.zip）') : t('支持 PNG / GIF / WebP，Live2D 支持 .zip 模型包')}
+              </small>
+            </div>
+            {mascot.mode !== 'official' && (
+              <button type="button" className="settings-icon-action" title={t('恢复官方形象')} onClick={useOfficialMascot}>
+                <X size={13} />
+              </button>
+            )}
+          </div>
+          <div className="mascot-import-actions">
+            <button type="button" className="settings-button" disabled={mascotBusy} onClick={() => mascotModelRef.current?.click()}>
+              {mascotBusy ? <Loader2 size={12} className="animate-spin" /> : <UploadCloud size={12} />}
+              {t('导入 Live2D 模型')}
+            </button>
+            <button type="button" className="settings-button" disabled={mascotBusy} onClick={() => mascotInputRef.current?.click()}>
+              <ImageIcon size={12} />
+              {t('导入图片动图')}
+            </button>
+          </div>
+          <div className="settings-note"><ShieldCheck size={11} />{t('看板娘在本机渲染，不上传、不联网；限制 30 帧，页面切到后台会自动暂停。')}</div>
         </section>
 
         <section className="settings-section">
@@ -744,18 +1029,13 @@ export default function SettingsPage({
         </section>
 
         <section className="settings-section">
-          <div className="settings-label"><Languages size={13} />{t('界面语言')}</div>
-          <SegmentedControl
-            options={languageOptions}
-            value={language}
-            onChange={setLanguage}
-            size="md"
-            ariaLabel={t('界面语言')}
-          />
-        </section>
-
-        <section className="settings-section">
-          <div className="settings-label"><Music2 size={13} />{t('音乐')}</div>
+          <div className="settings-label"><Database size={13} />{t('数据')}</div>
+          <div className="settings-data-count">
+            <span>{sessions.length} {t('个对话')}</span>
+            <span>{messageCount} {t('条消息')}</span>
+            <span>{importCount} {t('个导入')}</span>
+            {sessions[0]?.updatedAt && <span className="ml-auto">{formatShortDate(sessions[0].updatedAt)}</span>}
+          </div>
           <button type="button" className="settings-import-row" onClick={onOpenMusic}>
             <span className="settings-import-icon"><Music2 size={16} strokeWidth={1.5} /></span>
             <span className="min-w-0 flex-1 text-left">
@@ -764,16 +1044,6 @@ export default function SettingsPage({
             </span>
             <ChevronRight size={15} className="text-[var(--text-muted)]" />
           </button>
-        </section>
-
-        <section className="settings-section">
-          <div className="settings-label"><Database size={13} />{t('数据')}</div>
-          <div className="settings-data-count">
-            <span>{sessions.length} {t('个对话')}</span>
-            <span>{messageCount} {t('条消息')}</span>
-            <span>{importCount} {t('个导入')}</span>
-            {sessions[0]?.updatedAt && <span className="ml-auto">{formatShortDate(sessions[0].updatedAt)}</span>}
-          </div>
           <button type="button" className="settings-import-row" onClick={() => importRef.current?.click()}>
             <span className="settings-import-icon"><UploadCloud size={16} strokeWidth={1.5} /></span>
             <span className="min-w-0 flex-1 text-left">
@@ -872,6 +1142,38 @@ export default function SettingsPage({
         </section>
 
         <GenSettings notify={notify} />
+
+        <section className="settings-section">
+          <div className="settings-label"><Github size={13} />{t('开源与链接')}</div>
+          <div className="settings-link-grid">
+            <div className="settings-link-card">
+              <div className="settings-link-title"><Github size={13} /><span>DeepSleep</span></div>
+              <p>{t('觉得好用就来点个 Star 吧，想自己改也行，Fork 一份随便折腾。')}</p>
+              <div className="settings-link-actions">
+                <button type="button" onClick={() => handleOpenDownload(STAR_URL)}>
+                  <Star size={12} />
+                  <span>{t('Star')}</span>
+                </button>
+                <button type="button" onClick={() => handleOpenDownload(FORK_URL)}>
+                  <GitFork size={12} />
+                  <span>{t('Fork')}</span>
+                </button>
+              </div>
+              <a className="settings-link-url" href={REPO_URL} target="_blank" rel="noopener noreferrer">
+                github.com/Lilith610/DeepSleep
+                <ExternalLink size={10} />
+              </a>
+            </div>
+            <div className="settings-link-card is-dsha">
+              <div className="settings-link-title"><ShieldCheck size={13} /><span>DSHA</span></div>
+              <p>{t('想在手机上跑完整 Agent 环境，可以试试 DSHA：免 ROOT、免 Termux，内置 Ubuntu 与 proroot。')}</p>
+              <a className="settings-link-url" href={DSHA_URL} target="_blank" rel="noopener noreferrer">
+                github.com/DSH-APP/DSHA
+                <ExternalLink size={10} />
+              </a>
+            </div>
+          </div>
+        </section>
 
         <section className="settings-section settings-about-card">
           <div className="settings-label"><Info size={13} />{t('关于 DeepSleep')}</div>
@@ -973,55 +1275,6 @@ export default function SettingsPage({
             </p>
           </div>
 
-          <div className="settings-about-block is-recommend">
-            <div className="settings-about-block-title">
-              <ShieldCheck size={12} />
-              {t('推荐：真正的 Agent 环境')}
-            </div>
-            <p>
-              {t('想在桌面或官方客户端上真正跑 Agent，请使用官方 DeepSeek Harness（DSH）。想在手机上运行完整的 DSH，可以试试 DSHA —— 开源二创项目（github.com/DSH-APP/DSHA），免 ROOT、免 Termux，内置完整 Ubuntu 环境与 proroot（零 ptrace 开销），支持 AI 输出实时上屏、ADB 直连，数据本地不丢。')}
-            </p>
-            <a
-              className="settings-about-link"
-              href={DSHA_URL}
-              target="_blank"
-              rel="noopener noreferrer"
-            >
-              <Github size={13} />
-              <span>github.com/DSH-APP/DSHA</span>
-              <ExternalLink size={11} />
-            </a>
-            <p className="settings-about-peer">{t('非官方二创，但我们也在参与开发。')}</p>
-          </div>
-
-          <div className="settings-about-block is-repo">
-            <div className="settings-about-block-title">
-              <Star size={12} />
-              {t('开源仓库')}
-            </div>
-            <p>{t('觉得好用就来点个 Star 吧，想自己改也行，Fork 一份随便折腾。')}</p>
-            <a
-              className="settings-about-link"
-              href={REPO_URL}
-              target="_blank"
-              rel="noopener noreferrer"
-            >
-              <Github size={13} />
-              <span>github.com/Lilith610/DeepSleep</span>
-              <ExternalLink size={11} />
-            </a>
-            <div className="settings-repo-actions">
-              <button type="button" className="settings-repo-btn is-star" onClick={() => handleOpenDownload(STAR_URL)}>
-                <Star size={13} />
-                <span>{t('去点 Star')}</span>
-              </button>
-              <button type="button" className="settings-repo-btn" onClick={() => handleOpenDownload(FORK_URL)}>
-                <GitFork size={13} />
-                <span>{t('Fork 源码')}</span>
-              </button>
-            </div>
-          </div>
-
           <div className="settings-about-block is-contact">
             <div className="settings-about-block-title">
               <MessageCircle size={12} />
@@ -1052,6 +1305,10 @@ export default function SettingsPage({
               <ExternalLink size={10} />
             </a>
           </div>
+
+          <p className="settings-about-credit">
+            {t('看板娘「大肥鱼」形象：上善无形 / ZipZipPipe / 氵六青（CC BY-NC-SA 4.0，非商业）。Live2D Cubism Core © Live2D Inc.，PIXI.js 与 pixi-live2d-display 以 MIT 许可使用。')}
+          </p>
 
           <div className="settings-about-foot">
             <span>{t('版本')} {APP_VERSION}</span>

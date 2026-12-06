@@ -66,6 +66,36 @@ export async function testConnection({ apiKey, baseUrl }) {
   return Array.isArray(data?.data) ? data.data : []
 }
 
+/* -------------------------------- balance --------------------------------- */
+
+/** 读取账户余额（DeepSeek /user/balance）。 */
+export async function fetchBalance({ apiKey, baseUrl }) {
+  if (!apiKey) throw new Error('请先填写 API Key')
+  let response
+  try {
+    response = await fetch(endpoint(baseUrl, '/user/balance'), {
+      headers: { Authorization: `Bearer ${apiKey}` },
+    })
+  } catch (error) {
+    if (error?.name === 'AbortError') throw error
+    throw new Error('无法读取余额：请检查网络，或确认 Base URL 允许浏览器跨域访问。')
+  }
+  if (!response.ok) {
+    let body = null
+    try { body = await response.json() } catch { /* ignore */ }
+    throw new Error(friendlyError(response.status, body))
+  }
+  const data = await response.json().catch(() => null)
+  const info = Array.isArray(data?.balance_infos) ? (data.balance_infos[0] || null) : null
+  return {
+    available: Boolean(data?.is_available),
+    currency: info?.currency || 'CNY',
+    total: Number(info?.total_balance) || 0,
+    granted: Number(info?.granted_balance) || 0,
+    toppedUp: Number(info?.topped_up_balance) || 0,
+  }
+}
+
 /* ---------------------------------- files --------------------------------- */
 
 const IMAGE_EXTENSIONS = new Set(['jpg', 'jpeg', 'png', 'gif', 'webp', 'bmp', 'tif', 'tiff'])

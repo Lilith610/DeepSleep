@@ -1,0 +1,333 @@
+/* 看板娘：纯 SVG + CSS 动画，零 rAF、零逐帧重绘，隐藏即暂停。 */
+.mascot-dock {
+  position: fixed;
+  right: max(10px, env(safe-area-inset-right));
+  bottom: calc(104px + env(safe-area-inset-bottom));
+  z-index: 40;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 8px;
+  pointer-events: none;
+}
+
+.mascot-figure {
+  pointer-events: auto;
+  display: block;
+  border: 0;
+  padding: 0;
+  background: transparent;
+  cursor: pointer;
+  -webkit-tap-highlight-color: transparent;
+  transform-origin: 50% 100%;
+  animation: mascot-float 5.2s ease-in-out infinite;
+  filter: drop-shadow(0 10px 18px rgba(20, 40, 80, 0.28));
+  will-change: transform;
+}
+
+.mascot-svg {
+  display: block;
+  width: calc(112px * var(--mascot-scale, 1));
+  height: auto;
+  transform-origin: 50% 100%;
+}
+
+.mascot-custom-img {
+  display: block;
+  max-width: calc(132px * var(--mascot-scale, 1));
+  max-height: calc(168px * var(--mascot-scale, 1));
+  width: auto;
+  height: auto;
+  object-fit: contain;
+  animation: mascot-custom-bob 4.6s ease-in-out infinite;
+}
+
+.mascot-figure.is-bounce {
+  animation: mascot-bounce 0.56s cubic-bezier(0.34, 1.56, 0.64, 1);
+}
+
+.mascot-bubble {
+  pointer-events: none;
+  max-width: 190px;
+  border: 1px solid rgba(255, 255, 255, 0.16);
+  border-radius: 14px 14px 4px 14px;
+  padding: 8px 11px;
+  background: rgba(20, 28, 44, 0.82);
+  color: #eef4ff;
+  font-size: 0.6875rem;
+  line-height: 1.55;
+  box-shadow: 0 10px 26px -14px rgba(0, 0, 0, 0.6);
+  backdrop-filter: blur(10px);
+  -webkit-backdrop-filter: blur(10px);
+  animation: mascot-bubble-in 0.22s var(--ease-out, cubic-bezier(0.22, 1, 0.36, 1));
+}
+
+html[data-theme="light"] .mascot-bubble {
+  border-color: rgba(13, 20, 36, 0.08);
+  background: rgba(255, 255, 255, 0.94);
+  color: #23324d;
+}
+
+/* ------------------------------ SVG 部件动画 ------------------------------ */
+
+.mascot-svg g {
+  transform-box: view-box;
+}
+
+.mg-tail {
+  transform-origin: 134px 216px;
+  animation: mg-tail-wag 3.6s ease-in-out infinite;
+}
+
+.mg-ahoge {
+  transform-origin: 100px 50px;
+  animation: mg-ahoge-sway 2.9s ease-in-out infinite;
+}
+
+.mg-fin {
+  transform-origin: 106px 55px;
+  animation: mg-fin-sway 4.2s ease-in-out infinite;
+}
+
+.mg-bangs {
+  transform-origin: 100px 56px;
+  animation: mg-bangs-sway 5.4s ease-in-out infinite;
+}
+
+.mg-side-left {
+  transform-origin: 56px 92px;
+  animation: mg-side-sway 4.8s ease-in-out infinite;
+}
+
+.mg-side-right {
+  transform-origin: 144px 92px;
+  animation: mg-side-sway 4.8s ease-in-out infinite reverse;
+}
+
+.mg-head {
+  transform-origin: 100px 140px;
+  animation: mg-head-bob 5.2s ease-in-out infinite;
+}
+
+.mg-eye {
+  transform-origin: 100px 106px;
+  animation: mg-blink 5.6s ease-in-out infinite;
+}
+
+.mg-body {
+  transform-origin: 100px 240px;
+  animation: mg-breathe 5.2s ease-in-out infinite;
+}
+
+@keyframes mascot-float {
+  0%, 100% { transform: translate3d(0, 0, 0); }
+  50% { transform: translate3d(0, -5px, 0); }
+}
+
+@keyframes mascot-custom-bob {
+  0%, 100% { transform: translate3d(0, 0, 0) rotate(-0.6deg); }
+  50% { transform: translate3d(0, -6px, 0) rotate(0.6deg); }
+}
+
+@keyframes mascot-bounce {
+  0% { transform: translate3d(0, 0, 0) scale(1); }
+  35% { transform: translate3d(0, -12px, 0) scale(1.04, 0.96); }
+  70% { transform: translate3d(0, 2px, 0) scale(0.97, 1.03); }
+  100% { transform: translate3d(0, 0, 0) scale(1); }
+}
+
+@keyframes mascot-bubble-in {
+  from { opacity: 0; transform: translate3d(0, 6px, 0) scale(0.96); }
+  to { opacity: 1; transform: none; }
+}
+
+@keyframes mg-tail-wag {
+  0%, 100% { transform: rotate(-7deg); }
+  50% { transform: rotate(8deg); }
+}
+
+@keyframes mg-ahoge-sway {
+  0%, 100% { transform: rotate(-8deg); }
+  50% { transform: rotate(9deg); }
+}
+
+@keyframes mg-fin-sway {
+  0%, 100% { transform: rotate(-3deg); }
+  50% { transform: rotate(4deg); }
+}
+
+@keyframes mg-bangs-sway {
+  0%, 100% { transform: translate3d(-1px, 0, 0) rotate(-1deg); }
+  50% { transform: translate3d(1px, 1px, 0) rotate(1deg); }
+}
+
+@keyframes mg-side-sway {
+  0%, 100% { transform: rotate(-2.5deg); }
+  50% { transform: rotate(2.5deg); }
+}
+
+@keyframes mg-head-bob {
+  0%, 100% { transform: translate3d(0, 0, 0); }
+  50% { transform: translate3d(0, 1.6px, 0); }
+}
+
+@keyframes mg-blink {
+  0%, 90%, 100% { transform: scaleY(1); }
+  93% { transform: scaleY(0.08); }
+  96% { transform: scaleY(1); }
+}
+
+@keyframes mg-breathe {
+  0%, 100% { transform: scale(1); }
+  50% { transform: scale(1.012, 0.992); }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .mascot-figure,
+  .mascot-custom-img,
+  .mascot-svg g {
+    animation: none !important;
+  }
+}
+
+@media (max-width: 380px) {
+  .mascot-svg {
+    width: calc(96px * var(--mascot-scale, 1));
+  }
+}
+
+/* ------------------------------ 设置页控件 ------------------------------ */
+.mascot-setting-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  margin-bottom: 10px;
+  color: var(--text-secondary);
+  font-size: 0.6875rem;
+}
+
+.mascot-switch {
+  position: relative;
+  width: 40px;
+  height: 23px;
+  flex: none;
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  padding: 0;
+  background: rgba(255, 255, 255, 0.06);
+  cursor: pointer;
+  transition: background 0.24s ease, border-color 0.24s ease;
+}
+
+.mascot-switch i {
+  position: absolute;
+  top: 2px;
+  left: 2px;
+  width: 17px;
+  height: 17px;
+  border-radius: 50%;
+  background: #cfd8e6;
+  transition: transform 0.24s cubic-bezier(0.32, 1.42, 0.42, 1), background 0.24s ease;
+}
+
+.mascot-switch.is-on {
+  border-color: rgba(122, 176, 255, 0.55);
+  background: rgba(96, 156, 240, 0.55);
+}
+
+.mascot-switch.is-on i {
+  background: #ffffff;
+  transform: translateX(17px);
+}
+
+.mascot-custom-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin-top: 10px;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  padding: 9px 10px;
+  background: rgba(255, 255, 255, 0.03);
+}
+
+html[data-theme="light"] .mascot-custom-row {
+  background: rgba(255, 255, 255, 0.52);
+}
+
+.mascot-custom-thumb {
+  display: flex;
+  width: 40px;
+  height: 40px;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  overflow: hidden;
+  border-radius: 10px;
+  background: linear-gradient(160deg, rgba(116, 184, 247, 0.28), rgba(58, 123, 213, 0.18));
+  color: #9fd2fa;
+  font-size: 0.875rem;
+  font-weight: 600;
+}
+
+.mascot-custom-thumb img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+.mascot-custom-name {
+  overflow: hidden;
+  color: var(--text-primary);
+  font-size: 0.75rem;
+  font-weight: 550;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.mascot-custom-hint {
+  display: block;
+  margin-top: 2px;
+  color: var(--text-muted);
+  font-size: 0.5625rem;
+}
+
+.mascot-canvas {
+  display: block;
+  width: calc(136px * var(--mascot-scale, 1));
+  height: auto;
+  border-radius: 4px;
+}
+
+.mascot-mode-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-top: 8px;
+}
+
+.mascot-mode {
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  padding: 3px 9px;
+  color: var(--text-muted);
+  font-size: 0.59375rem;
+}
+
+.mascot-mode.is-active {
+  border-color: rgba(122, 176, 255, 0.6);
+  color: var(--text-primary);
+  background: rgba(96, 156, 240, 0.16);
+}
+
+.mascot-import-actions {
+  display: flex;
+  gap: 8px;
+  margin-top: 8px;
+}
+
+.mascot-import-actions .settings-button {
+  flex: 1;
+  justify-content: center;
+}

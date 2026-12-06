@@ -14,6 +14,7 @@ import {
 import { cn, formatShortDate, groupSessions } from '../lib/utils.js'
 import { useI18n } from '../i18n/I18nContext.jsx'
 import { loadAvatar } from '../lib/avatar.js'
+import { useAccountName } from '../lib/account.js'
 
 function SessionRow({ session, index = 0, active, onSelect, onTogglePin, onDelete, selectMode, selected, onToggleSelect, t }) {
   const [actionsOpen, setActionsOpen] = useState(false)
@@ -98,6 +99,7 @@ export default function Sidebar({
 }) {
   const { t } = useI18n()
   const [avatar, setAvatar] = useState(loadAvatar)
+  const [accountName] = useAccountName()
   useEffect(() => {
     const refresh = () => setAvatar(loadAvatar())
     window.addEventListener('dsc-avatar-changed', refresh)
@@ -374,7 +376,7 @@ export default function Sidebar({
                 {avatar ? <img src={avatar} alt="" /> : 'D'}
               </div>
               <div className="min-w-0 flex-1">
-                <div className="user-name">{t('本地账号')}</div>
+                <div className="user-name">{accountName}</div>
                 <div className="user-sub">{apiReady ? t('DeepSeek API 已连接') : t('点击配置 API Key')}</div>
               </div>
               <MoreHorizontal size={16} className="text-[var(--text-muted)]" />

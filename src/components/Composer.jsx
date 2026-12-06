@@ -18,7 +18,7 @@ import {
 import GlowGlass from './GlowGlass.jsx'
 import TokenIcon from './TokenIcon.jsx'
 import { useClickOutside } from '../lib/hooks.js'
-import { onNativeEvent } from '../lib/native.js'
+import { hasNativeBridge, onNativeEvent, startVoiceInput, stopVoiceInput } from '../lib/native.js'
 import { cn } from '../lib/utils.js'
 import { fileExtension, isPlainTextUpload, validateFileForDeepSeek } from '../lib/api.js'
 import { useI18n } from '../i18n/I18nContext.jsx'
