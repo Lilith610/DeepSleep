@@ -8,7 +8,20 @@
  * - 每次 await 之间都检查 signal，点停止能真的停下来；
  * - 最多 MAX_AGENT_STEPS 轮，防止死循环烧 token。
  */
-import { canRunTools, openExternalNative, readFileToolAndroid, runShellTool } from './native.js'
+import {
+  accessibilityDump,
+  accessibilityInput,
+  accessibilityKey,
+  accessibilityLongPress,
+  accessibilitySwipe,
+  accessibilityTap,
+  accessibilityTapText,
+  canRunTools,
+  hasAccessibilityBridge,
+  openExternalNative,
+  readFileToolAndroid,
+  runShellTool,
+} from './native.js'
 import { readWebPage, searchWeb } from './web.js'
 
 export const MAX_AGENT_STEPS = 10
@@ -52,6 +65,88 @@ const DEVICE_TOOLS = [
           path: { type: 'string', description: '绝对路径，例如 /sdcard/Download/a.txt' },
         },
         required: ['path'],
+      },
+    },
+  },
+]
+
+const SCREEN_TOOLS = [
+  {
+    type: 'function',
+    function: {
+      name: 'screen_read',
+      description:
+        '读取当前手机屏幕上有什么：返回界面节点列表，每个节点带文字、类型、中心坐标 x/y、是否可点击、是否输入框。'
+        + '做任何手机操作前都先读一次，别凭猜测点坐标。返回 JSON 里 screen 是屏幕宽高。',
+      parameters: {
+        type: 'object',
+        properties: {},
+      },
+    },
+  },
+  {
+    type: 'function',
+    function: {
+      name: 'screen_click',
+      description:
+        '点按当前界面。有文字的控件优先传 text（比坐标稳，会自动点在最合适的可点击父节点上）；'
+        + '纯图标没有文字的才传 x/y（坐标必须来自最近一次 screen_read）。',
+      parameters: {
+        type: 'object',
+        properties: {
+          text: { type: 'string', description: '要点击的控件的文字或描述，例如「发送」「同意」' },
+          occurrence: { type: 'number', description: '同名控件点第几个，默认 1' },
+          x: { type: 'number', description: '横坐标（没有文字时用）' },
+          y: { type: 'number', description: '纵坐标（没有文字时用）' },
+          long_press: { type: 'boolean', description: '是否长按，默认 false' },
+        },
+      },
+    },
+  },
+  {
+    type: 'function',
+    function: {
+      name: 'screen_input',
+      description: '往当前界面的输入框写入文字。如果还没聚焦输入框，先 screen_click 点一下输入框再调它。会覆盖输入框里原有内容。',
+      parameters: {
+        type: 'object',
+        properties: {
+          text: { type: 'string', description: '要输入的文字' },
+        },
+        required: ['text'],
+      },
+    },
+  },
+  {
+    type: 'function',
+    function: {
+      name: 'screen_swipe',
+      description: '在当前界面滑动，用于翻页、滚动列表、下拉刷新。',
+      parameters: {
+        type: 'object',
+        properties: {
+          direction: { type: 'string', enum: ['up', 'down', 'left', 'right'], description: '手指滑动方向：up=内容往上翻（继续看下面的内容）' },
+          x1: { type: 'number', description: '可选，起点横坐标' },
+          y1: { type: 'number', description: '可选，起点纵坐标' },
+          x2: { type: 'number', description: '可选，终点横坐标' },
+          y2: { type: 'number', description: '可选，终点纵坐标' },
+          duration_ms: { type: 'number', description: '滑动时长，默认 350' },
+        },
+        required: ['direction'],
+      },
+    },
+  },
+  {
+    type: 'function',
+    function: {
+      name: 'screen_key',
+      description: '按系统导航键：back（返回）、home（回桌面）、recents（多任务）、notifications（通知栏）、quicksettings（快捷设置）。',
+      parameters: {
+        type: 'object',
+        properties: {
+          name: { type: 'string', enum: ['back', 'home', 'recents', 'notifications', 'quicksettings'] },
+        },
+        required: ['name'],
       },
     },
   },
@@ -107,13 +202,21 @@ const WEB_TOOLS = [
 
 /** 当前环境可用的工具：shell/读文件要原生桥，联网工具原生或浏览器都能用。 */
 export function agentTools() {
-  return canRunTools() ? [...DEVICE_TOOLS, ...WEB_TOOLS] : [...WEB_TOOLS]
+  // 无障碍工具在浏览器里没有桥，直接不给，免得模型调了才发现用不了。
+  const screen = hasAccessibilityBridge() ? SCREEN_TOOLS : []
+  return canRunTools() ? [...DEVICE_TOOLS, ...screen, ...WEB_TOOLS] : [...screen, ...WEB_TOOLS]
 }
 
 const SYSTEM_PROMPT = `
 你运行在一个 Android 客户端里，拥有真实的执行能力：run_shell 能在这台手机上跑命令，read_file 能读文件，
 web_search 能联网检索、fetch_url 能读网页正文、open_url 能直接在手机上打开链接。
 你有联网能力：涉及实时信息就查，不要回答"我无法联网"；查到的内容要标注来源链接。
+你还有无障碍能力可以真的操作手机：screen_read 读屏（文字、按钮、坐标、输入框），screen_click 点按，
+screen_input 输入文字，screen_swipe 滑动，screen_key 按返回/桌面。用户让你「帮我点一下/发一条/调个设置」就直接用它们。
+操作手机的铁律：
+- 每次点完、输入完、滑动完，都要再 screen_read 一次确认界面变了，再决定下一步，不要凭记忆连点。
+- 优先用 text 点按而不是坐标；坐标必须来自最近一次 screen_read。
+- 返回里 ready=false 说明无障碍服务没开，告诉用户去「设置 → 设备能力 → 无障碍（AI 操控手机）」打开，不要重试同一条。
 这些能力已经由用户在系统里长期授权，不需要每次再申请，所以你应当直接干活，不要先解释、不要请求许可、不要反问"要不要我去查"。
 
 工作方式（严格遵守，为了快）：
@@ -198,6 +301,95 @@ async function executeToolCall(toolCall, signal) {
       code: page.ok ? 0 : -1,
       stdout: page.ok ? JSON.stringify({ url: page.url, title: page.title, text: page.text }, null, 1) : '',
       stderr: page.ok ? '' : page.error,
+      elapsed: Date.now() - startedAt,
+    }
+  }
+  if (name === 'screen_read') {
+    const startedAt = Date.now()
+    const dump = accessibilityDump()
+    return {
+      code: dump.ok ? 0 : -1,
+      stdout: dump.ok ? JSON.stringify(dump) : '',
+      stderr: dump.ok ? '' : (dump.error || '读屏失败'),
+      elapsed: Date.now() - startedAt,
+    }
+  }
+  if (name === 'screen_click') {
+    const startedAt = Date.now()
+    const longPress = Boolean(args.long_press)
+    let result
+    if (args.text) {
+      const occurrence = Math.max(1, Number(args.occurrence) || 1)
+      if (longPress) {
+        // 长按文字：先读屏拿坐标，再按坐标长按。
+        const dump = accessibilityDump()
+        const hits = (dump.nodes || []).filter((item) => String(item.text || '').includes(String(args.text)))
+        const node = hits[Math.max(0, (Number(args.occurrence) || 1) - 1)]
+        result = node
+          ? accessibilityLongPress(node.x, node.y, 700)
+          : { ok: false, error: `界面上没找到「${args.text}」` }
+      } else {
+        result = accessibilityTapText(String(args.text), occurrence)
+      }
+    } else if (Number.isFinite(Number(args.x)) && Number.isFinite(Number(args.y))) {
+      result = longPress
+        ? accessibilityLongPress(Number(args.x), Number(args.y), 700)
+        : accessibilityTap(Number(args.x), Number(args.y))
+    } else {
+      result = { ok: false, error: '要么给 text，要么同时给 x 和 y' }
+    }
+    return {
+      code: result?.ok ? 0 : -1,
+      stdout: result?.ok ? JSON.stringify(result) : '',
+      stderr: result?.ok ? '' : (result?.error || '点击失败'),
+      elapsed: Date.now() - startedAt,
+    }
+  }
+  if (name === 'screen_input') {
+    const startedAt = Date.now()
+    if (typeof args.text !== 'string') return { code: -1, stdout: '', stderr: '缺少 text 参数', elapsed: 0 }
+    const result = accessibilityInput(args.text)
+    return {
+      code: result.ok ? 0 : -1,
+      stdout: result.ok ? JSON.stringify(result) : '',
+      stderr: result.ok ? '' : (result.error || '输入失败'),
+      elapsed: Date.now() - startedAt,
+    }
+  }
+  if (name === 'screen_swipe') {
+    const startedAt = Date.now()
+    const duration = Math.max(80, Math.min(2000, Number(args.duration_ms) || 350))
+    let { x1, y1, x2, y2 } = args
+    const explicit = [x1, y1, x2, y2].every((value) => Number.isFinite(Number(value)))
+    if (!explicit) {
+      const dump = accessibilityDump()
+      const width = Number(dump?.screen?.width) || 1080
+      const height = Number(dump?.screen?.height) || 2340
+      const cx = Math.round(width / 2)
+      const cy = Math.round(height / 2)
+      const spanY = Math.round(height * 0.28)
+      const spanX = Math.round(width * 0.32)
+      const direction = String(args.direction || 'up')
+      if (direction === 'up') { x1 = cx; y1 = cy + spanY; x2 = cx; y2 = cy - spanY }
+      else if (direction === 'down') { x1 = cx; y1 = cy - spanY; x2 = cx; y2 = cy + spanY }
+      else if (direction === 'left') { x1 = cx + spanX; y1 = cy; x2 = cx - spanX; y2 = cy }
+      else { x1 = cx - spanX; y1 = cy; x2 = cx + spanX; y2 = cy }
+    }
+    const result = accessibilitySwipe(x1, y1, x2, y2, duration)
+    return {
+      code: result.ok ? 0 : -1,
+      stdout: result.ok ? JSON.stringify(result) : '',
+      stderr: result.ok ? '' : (result.error || '滑动失败'),
+      elapsed: Date.now() - startedAt,
+    }
+  }
+  if (name === 'screen_key') {
+    const startedAt = Date.now()
+    const result = accessibilityKey(String(args.name || 'back'))
+    return {
+      code: result.ok ? 0 : -1,
+      stdout: result.ok ? JSON.stringify(result) : '',
+      stderr: result.ok ? '' : (result.error || '按键失败'),
       elapsed: Date.now() - startedAt,
     }
   }

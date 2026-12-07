@@ -1,4 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="app_name">DeepSleep</string>
+    <string name="accessibility_service_label">DeepSleep AI 操控</string>
+    <string name="accessibility_service_description">开启后，App 里的 AI 助手可以读取当前屏幕内容（文字、按钮、输入框）并模拟点按、滑动、输入，用来帮你操作手机。只在你主动让 AI 干活时读取，不做后台监听，可随时在系统设置里关闭。</string>
 </resources>

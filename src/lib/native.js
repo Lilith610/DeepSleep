@@ -246,6 +246,77 @@ export function shizukuState() {
   }
 }
 
+
+/* ------------------------ 无障碍：读屏 + 操作手机 ------------------------ */
+
+function a11yBridge(name) {
+  return typeof window !== 'undefined' && typeof window.DeepSleepAndroid?.[name] === 'function'
+}
+
+export function hasAccessibilityBridge() {
+  return a11yBridge('accessibilityDump')
+}
+
+export function getAccessibilityStatus() {
+  if (!a11yBridge('getAccessibilityStatus')) return { ok: false, ready: false }
+  try { return safeParse(window.DeepSleepAndroid.getAccessibilityStatus()) }
+  catch { return { ok: false, ready: false } }
+}
+
+export function openAccessibilitySettings() {
+  if (!a11yBridge('openAccessibilitySettings')) return false
+  try { window.DeepSleepAndroid.openAccessibilitySettings(); return true } catch { return false }
+}
+
+export function accessibilityDump() {
+  if (!a11yBridge('accessibilityDump')) return { ok: false, error: '当前环境（浏览器）不支持读屏' }
+  try { return safeParse(window.DeepSleepAndroid.accessibilityDump()) }
+  catch (error) { return { ok: false, error: error.message } }
+}
+
+export function accessibilityTapText(text, occurrence = 1) {
+  if (!a11yBridge('accessibilityTapText')) return { ok: false, error: '当前环境不支持点击' }
+  try { return safeParse(window.DeepSleepAndroid.accessibilityTapText(String(text), Number(occurrence) || 1)) }
+  catch (error) { return { ok: false, error: error.message } }
+}
+
+export function accessibilityTap(x, y) {
+  if (!a11yBridge('accessibilityTap')) return { ok: false, error: '当前环境不支持点击' }
+  try { return safeParse(window.DeepSleepAndroid.accessibilityTap(Math.round(Number(x) || 0), Math.round(Number(y) || 0))) }
+  catch (error) { return { ok: false, error: error.message } }
+}
+
+export function accessibilityLongPress(x, y, ms = 600) {
+  if (!a11yBridge('accessibilityLongPress')) return { ok: false, error: '当前环境不支持长按' }
+  try {
+    return safeParse(window.DeepSleepAndroid.accessibilityLongPress(
+      Math.round(Number(x) || 0), Math.round(Number(y) || 0), Math.round(Number(ms) || 600),
+    ))
+  } catch (error) { return { ok: false, error: error.message } }
+}
+
+export function accessibilitySwipe(x1, y1, x2, y2, ms = 400) {
+  if (!a11yBridge('accessibilitySwipe')) return { ok: false, error: '当前环境不支持滑动' }
+  try {
+    return safeParse(window.DeepSleepAndroid.accessibilitySwipe(
+      Math.round(Number(x1) || 0), Math.round(Number(y1) || 0),
+      Math.round(Number(x2) || 0), Math.round(Number(y2) || 0), Math.round(Number(ms) || 400),
+    ))
+  } catch (error) { return { ok: false, error: error.message } }
+}
+
+export function accessibilityInput(text) {
+  if (!a11yBridge('accessibilityInput')) return { ok: false, error: '当前环境不支持输入' }
+  try { return safeParse(window.DeepSleepAndroid.accessibilityInput(String(text))) }
+  catch (error) { return { ok: false, error: error.message } }
+}
+
+export function accessibilityKey(name) {
+  if (!a11yBridge('accessibilityKey')) return { ok: false, error: '当前环境不支持按键' }
+  try { return safeParse(window.DeepSleepAndroid.accessibilityKey(String(name))) }
+  catch (error) { return { ok: false, error: error.message } }
+}
+
 /* --------------------------- Agent 工具调用 --------------------------- */
 
 const pendingToolCalls = new Map()

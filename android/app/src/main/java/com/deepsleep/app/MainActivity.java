@@ -267,6 +267,21 @@ public class MainActivity extends AppCompatActivity {
         }
     }
 
+    public void openAccessibilitySettings() {
+        try {
+            startActivity(new Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS));
+            toastOnUi("请在列表里找到「DeepSleep AI 操控」并打开开关");
+        } catch (Exception error) {
+            toastOnUi("打开无障碍设置失败，请手动去系统设置里找");
+        }
+    }
+
+    @Override
+    protected void onResume() {
+        super.onResume();
+        if (deviceBridge != null) deviceBridge.notifyAccessibilityChange();
+    }
+
     public void toastOnUi(final String message) {
         runOnUiThread(() -> Toast.makeText(this, message, Toast.LENGTH_SHORT).show());
     }

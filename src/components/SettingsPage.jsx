@@ -60,6 +60,7 @@ import {
   getNativeStatus,
   hasNativeBridge,
   onNativeEvent,
+  openAccessibilitySettings,
   openAppDir,
   openShizukuApp,
   requestShizuku,
@@ -343,6 +344,19 @@ export default function SettingsPage({
     return onNativeEvent(handler)
   }, [open, nativeReady])
 
+  useEffect(() => {
+    if (!open || !nativeReady) return undefined
+    const refresh = () => {
+      try { setNative(getNativeStatus()) } catch { /* ignore */ }
+    }
+    window.addEventListener('focus', refresh)
+    document.addEventListener('visibilitychange', refresh)
+    return () => {
+      window.removeEventListener('focus', refresh)
+      document.removeEventListener('visibilitychange', refresh)
+    }
+  }, [open, nativeReady])
+
   useEscape(onClose, open)
 
   useEffect(() => {
@@ -464,7 +478,10 @@ export default function SettingsPage({
     try {
       if (kind === 'storage') requestStorageAccess()
       else if (kind === 'shizuku') requestShizuku()
-      else checkRoot()
+      else if (kind === 'a11y') {
+        if (!openAccessibilitySettings()) throw new Error('NO_BRIDGE')
+        notify?.(t('在列表里找到「DeepSleep AI 操控」把开关打开，回来这里状态会自动刷新'), 'info', 5200)
+      } else checkRoot()
       notify?.(t('已发起授权请求，请在系统弹窗中确认'), 'info')
       refreshNative(900)
     } catch {
@@ -590,6 +607,7 @@ export default function SettingsPage({
     { key: 'storage', label: t('文件访问'), value: Boolean(native.storage), on: t('已授权'), off: t('受限') },
     { key: 'shizuku', label: 'Shizuku', value: Boolean(native.shizuku), on: t('已授权'), off: t('未授权') },
     { key: 'root', label: 'Root', value: Boolean(native.root), on: t('已授权'), off: t('未授权') },
+    { key: 'a11y', label: t('无障碍操控'), value: Boolean(native.a11y), on: t('已开启'), off: t('未开启') },
   ]
 
   const battery = snapshot?.battery || {}
@@ -988,6 +1006,19 @@ export default function SettingsPage({
               {nativeBusy === 'root' ? <Loader2 size={11} className="animate-spin" /> : <KeyRound size={11} />}
               {t('检查 Root')}
             </button>
+            <button
+              type="button"
+              disabled={!nativeReady || Boolean(nativeBusy)}
+              onClick={() => runNativeAction('a11y')}
+              aria-busy={nativeBusy === 'a11y'}
+            >
+              {nativeBusy === 'a11y' ? <Loader2 size={11} className="animate-spin" /> : <Eye size={11} />}
+              {native.a11y ? t('已开启 · 去管理') : t('开启无障碍（读屏+操控）')}
+            </button>
+          </div>
+          <div className="settings-note">
+            <ShieldCheck size={11} />
+            {t('无障碍开启后，AI 才能读屏并模拟点按/输入；不开启时相关工具会直接报未授权，不会假装成功。')}
           </div>
 
           <div className="settings-snapshot">

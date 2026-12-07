@@ -95,6 +95,7 @@ public class DeviceBridge {
             status.put("root", rootAvailable);
             status.put("shizuku", hasShizukuPermission());
             status.put("storage", activity.hasAllFilesAccess());
+            status.put("a11y", ScreenAccessibilityService.isReady());
             status.put("sdk", Build.VERSION.SDK_INT);
         } catch (Exception ignored) {
             // ignore
@@ -105,6 +106,59 @@ public class DeviceBridge {
     @JavascriptInterface
     public void requestStorageAccess() {
         activity.runOnUiThread(activity::openAllFilesSettings);
+    }
+
+    /* ------------------------- 无障碍（读屏 + 操作手机） ------------------------- */
+
+    @JavascriptInterface
+    public String getAccessibilityStatus() {
+        return ScreenAccessibilityService.statusJson();
+    }
+
+    @JavascriptInterface
+    public void openAccessibilitySettings() {
+        activity.runOnUiThread(activity::openAccessibilitySettings);
+    }
+
+    /** 读屏：当前界面的文字/按钮/输入框 + 坐标。 */
+    @JavascriptInterface
+    public String accessibilityDump() {
+        return ScreenAccessibilityService.dumpJson();
+    }
+
+    @JavascriptInterface
+    public String accessibilityTapText(String text, int occurrence) {
+        return ScreenAccessibilityService.tapText(text, occurrence);
+    }
+
+    @JavascriptInterface
+    public String accessibilityTap(int x, int y) {
+        return ScreenAccessibilityService.tapXY(x, y);
+    }
+
+    @JavascriptInterface
+    public String accessibilityLongPress(int x, int y, int ms) {
+        return ScreenAccessibilityService.longPress(x, y, ms);
+    }
+
+    @JavascriptInterface
+    public String accessibilitySwipe(int x1, int y1, int x2, int y2, int ms) {
+        return ScreenAccessibilityService.swipe(x1, y1, x2, y2, ms);
+    }
+
+    @JavascriptInterface
+    public String accessibilityInput(String text) {
+        return ScreenAccessibilityService.inputText(text);
+    }
+
+    @JavascriptInterface
+    public String accessibilityKey(String name) {
+        return ScreenAccessibilityService.globalKey(name);
+    }
+
+    /** Activity 回到前台时刷新一次状态（用户可能刚在系统设置里开了无障碍）。 */
+    public void notifyAccessibilityChange() {
+        emitStatus("status");
     }
 
     @JavascriptInterface
