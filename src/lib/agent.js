@@ -16,6 +16,7 @@ import {
   accessibilitySwipe,
   accessibilityTap,
   accessibilityTapText,
+  launchApp,
   canRunTools,
   hasAccessibilityBridge,
   openExternalNative,
@@ -107,13 +108,32 @@ const SCREEN_TOOLS = [
     type: 'function',
     function: {
       name: 'screen_input',
-      description: '往当前界面的输入框写入文字。如果还没聚焦输入框，先 screen_click 点一下输入框再调它。会覆盖输入框里原有内容。',
+      description:
+        '往当前界面的输入框写入文字（覆盖原有内容）。界面上有多个输入框时（比如顶部还有搜索框），'
+        + '一定要传 target 指名，否则只会选「最像聊天框」的那个。',
       parameters: {
         type: 'object',
         properties: {
           text: { type: 'string', description: '要输入的文字' },
+          target: { type: 'string', description: '可选：目标输入框的特征词，例如「发消息」「说点什么」或它的 id/hint 片段' },
         },
         required: ['text'],
+      },
+    },
+  },
+  {
+    type: 'function',
+    function: {
+      name: 'open_app',
+      description:
+        '直接启动手机上的一个 App（按名字或包名），比在桌面/任务列表里一层层点快得多。'
+        + '名字重名时会返回候选列表，用完整包名再调一次。',
+      parameters: {
+        type: 'object',
+        properties: {
+          app: { type: 'string', description: '应用名或包名，例如「QQ」「微信」「com.tencent.mobileqq」' },
+        },
+        required: ['app'],
       },
     },
   },
@@ -212,10 +232,14 @@ const SYSTEM_PROMPT = `
 web_search 能联网检索、fetch_url 能读网页正文、open_url 能直接在手机上打开链接。
 你有联网能力：涉及实时信息就查，不要回答"我无法联网"；查到的内容要标注来源链接。
 你还有无障碍能力可以真的操作手机：screen_read 读屏（文字、按钮、坐标、输入框），screen_click 点按，
-screen_input 输入文字，screen_swipe 滑动，screen_key 按返回/桌面。用户让你「帮我点一下/发一条/调个设置」就直接用它们。
+screen_input 输入文字，screen_swipe 滑动，screen_key 按返回/桌面，open_app 直接启动某个 App。
+用户让你「帮我点一下/发一条/发消息/调个设置」就直接用它们。
 操作手机的铁律：
 - 每次点完、输入完、滑动完，都要再 screen_read 一次确认界面变了，再决定下一步，不要凭记忆连点。
 - 优先用 text 点按而不是坐标；坐标必须来自最近一次 screen_read。
+- 读屏只返回「当前屏幕上真正看得见」的节点：没打开的侧边抽屉、后台窗口是读不到的，读不到就说明它本来就不在屏上，别绕着找。
+- 输入文字前先看 screen_read 返回的 inputs：界面上常常同时有搜索框和聊天框。要发消息就往聊天框写 —— 传 target（用 hint 里的「发消息」「说点什么」之类），或者先 screen_click 点一下聊天框，再 screen_input。
+- 要打开某个 App 直接用 open_app（例如 app="QQ"），不要靠返回桌面找图标。
 - 返回里 ready=false 说明无障碍服务没开，告诉用户去「设置 → 设备能力 → 无障碍（AI 操控手机）」打开，不要重试同一条。
 这些能力已经由用户在系统里长期授权，不需要每次再申请，所以你应当直接干活，不要先解释、不要请求许可、不要反问"要不要我去查"。
 
@@ -348,11 +372,23 @@ async function executeToolCall(toolCall, signal) {
   if (name === 'screen_input') {
     const startedAt = Date.now()
     if (typeof args.text !== 'string') return { code: -1, stdout: '', stderr: '缺少 text 参数', elapsed: 0 }
-    const result = accessibilityInput(args.text)
+    const result = accessibilityInput(args.text, args.target)
     return {
       code: result.ok ? 0 : -1,
       stdout: result.ok ? JSON.stringify(result) : '',
       stderr: result.ok ? '' : (result.error || '输入失败'),
+      elapsed: Date.now() - startedAt,
+    }
+  }
+  if (name === 'open_app') {
+    const startedAt = Date.now()
+    const query = String(args.app || '').trim()
+    if (!query) return { code: -1, stdout: '', stderr: '缺少 app 参数', elapsed: 0 }
+    const result = launchApp(query)
+    return {
+      code: result?.ok ? 0 : -1,
+      stdout: result?.ok ? JSON.stringify(result) : '',
+      stderr: result?.ok ? '' : (result?.error || '打开应用失败'),
       elapsed: Date.now() - startedAt,
     }
   }

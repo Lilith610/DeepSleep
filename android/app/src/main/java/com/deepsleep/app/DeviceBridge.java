@@ -17,6 +17,7 @@ import android.webkit.WebView;
 
 import androidx.core.content.ContextCompat;
 
+import org.json.JSONArray;
 import org.json.JSONObject;
 
 import java.io.BufferedReader;
@@ -147,8 +148,114 @@ public class DeviceBridge {
     }
 
     @JavascriptInterface
-    public String accessibilityInput(String text) {
-        return ScreenAccessibilityService.inputText(text);
+    public String accessibilityInput(String text, String target) {
+        return ScreenAccessibilityService.inputText(text, target);
+    }
+
+    /**
+     * 直接按名字/包名启动一个 App。AI 想「打开 QQ」时走这条，比在桌面上找图标稳得多。
+     * 名字有多个候选时返回 need_choice + candidates，让模型挑一个再调一次。
+     */
+    @JavascriptInterface
+    public String launchApp(final String query) {
+        JSONObject out = new JSONObject();
+        try {
+            String q = query == null ? "" : query.trim();
+            if (q.isEmpty()) {
+                out.put("ok", false);
+                out.put("error", "缺少要打开的 App 名字或包名");
+                return out.toString();
+            }
+            final android.content.pm.PackageManager pm = activity.getPackageManager();
+            // 包名形态（含点）就直接试，名字形态先匹配已安装的桌面应用。
+            if (q.contains(".") && isPackageInstalled(q)) {
+                return launchPackage(pm, q, q);
+            }
+            Intent main = new Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER);
+            java.util.List<android.content.pm.ResolveInfo> resolved =
+                    pm.queryIntentActivities(main, 0);
+            String needle = q.toLowerCase().replace(" ", "");
+            JSONArray exact = new JSONArray();
+            JSONArray loose = new JSONArray();
+            for (android.content.pm.ResolveInfo info : resolved) {
+                if (info.activityInfo == null) continue;
+                String label = String.valueOf(info.loadLabel(pm));
+                String pkg = info.activityInfo.packageName;
+                String haystack = (label + " " + pkg).toLowerCase().replace(" ", "");
+                JSONObject item = new JSONObject();
+                item.put("label", label);
+                item.put("package", pkg);
+                if (haystack.contains(needle)) {
+                    if (label.toLowerCase().replace(" ", "").equals(needle)) exact.put(item);
+                    else loose.put(item);
+                }
+            }
+            JSONArray pool = exact.length() > 0 ? exact : loose;
+            if (pool.length() == 0) {
+                out.put("ok", false);
+                out.put("error", "没找到叫「" + q + "」的应用，可能没装；可以改用 open_url 打开网页版");
+                return out.toString();
+            }
+            JSONObject best = pool.getJSONObject(0);
+            // 多个候选且第一个不是完全同名，就交回模型确认，别猜。
+            if (pool.length() > 1) {
+                JSONArray names = new JSONArray();
+                for (int i = 0; i < pool.length() && i < 6; i += 1) {
+                    names.put(pool.getJSONObject(i).optString("label") + " (" + pool.getJSONObject(i).optString("package") + ")");
+                }
+                out.put("ok", false);
+                out.put("need_choice", true);
+                out.put("candidates", names);
+                out.put("error", "「" + q + "」匹配到多个应用：" + names.toString()
+                        + "。用完整包名再调一次 open_app 即可");
+                return out.toString();
+            }
+            return launchPackage(pm, best.optString("package"), best.optString("label"));
+        } catch (Throwable error) {
+            try {
+                out.put("ok", false);
+                out.put("error", "启动失败：" + error.getMessage());
+            } catch (Exception ignored) {
+                // ignore
+            }
+            return out.toString();
+        }
+    }
+
+    private String launchPackage(final android.content.pm.PackageManager pm, final String pkg, final String label) {
+        JSONObject out = new JSONObject();
+        try {
+            Intent launch = pm.getLaunchIntentForPackage(pkg);
+            if (launch == null) {
+                launch = new Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER).setPackage(pkg);
+            }
+            if (launch == null) {
+                out.put("ok", false);
+                out.put("error", "「" + label + "」没有可启动的入口");
+                return out.toString();
+            }
+            launch.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+            final Intent finalIntent = launch;
+            activity.runOnUiThread(() -> {
+                try {
+                    activity.startActivity(finalIntent);
+                } catch (Throwable ignored) {
+                    // ignore
+                }
+            });
+            out.put("ok", true);
+            out.put("package", pkg);
+            out.put("label", label);
+            out.put("message", "已启动 " + label);
+        } catch (Throwable error) {
+            try {
+                out.put("ok", false);
+                out.put("error", "启动失败：" + error.getMessage());
+            } catch (Exception ignored) {
+                // ignore
+            }
+        }
+        return out.toString();
     }
 
     @JavascriptInterface

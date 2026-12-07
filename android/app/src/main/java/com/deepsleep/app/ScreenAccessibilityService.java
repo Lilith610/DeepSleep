@@ -133,11 +133,11 @@ public class ScreenAccessibilityService extends AccessibilityService {
         return okJson("swipe", "已滑动 (" + x1 + ", " + y1 + ") → (" + x2 + ", " + y2 + ")");
     }
 
-    public static String inputText(String text) {
+    public static String inputText(String text, String target) {
         ScreenAccessibilityService service = instance;
         if (service == null) return notReadyJson("input");
         if (text == null) return errorJson("input", "缺少要输入的文字");
-        String result = service.onMain(() -> service.doInputText(text), TREE_TIMEOUT_MS);
+        String result = service.onMain(() -> service.doInputText(text, target), TREE_TIMEOUT_MS);
         return result != null ? result : errorJson("input", "输入失败：没有找到可输入的位置，请先点一下输入框");
     }
 
@@ -200,38 +200,76 @@ public class ScreenAccessibilityService extends AccessibilityService {
     private String buildDump() {
         JSONObject out = new JSONObject();
         try {
-            AccessibilityNodeInfo root = getRootInActiveWindow();
             DisplayMetrics metrics = getResources().getDisplayMetrics();
-            JSONObject screen = new JSONObject();
-            screen.put("width", metrics.widthPixels);
-            screen.put("height", metrics.heightPixels);
-            out.put("screen", screen);
+            Rect screen = new Rect(0, 0, metrics.widthPixels, metrics.heightPixels);
+            JSONObject screenJson = new JSONObject();
+            screenJson.put("width", metrics.widthPixels);
+            screenJson.put("height", metrics.heightPixels);
+            out.put("screen", screenJson);
+
+            AccessibilityNodeInfo root = getRootInActiveWindow();
             if (root == null) {
                 out.put("ok", false);
                 out.put("error", "当前没有可读取的窗口（可能正在播放全屏视频或界面刚切换）");
                 return out.toString();
             }
-            CharSequence pkg = root.getPackageName();
+            CharSequence pkgChar = root.getPackageName();
+            String pkg = pkgChar == null ? "" : pkgChar.toString();
             out.put("ok", true);
-            out.put("package", pkg == null ? "" : pkg.toString());
+            out.put("package", pkg);
+            String appName = appLabel(pkg);
+            if (!appName.isEmpty()) out.put("app", appName);
 
             List<AccessibilityNodeInfo> all = new ArrayList<>();
-            collect(root, all, 0);
+            collect(root, all, 0, pkg, screen, true);
+            if (all.size() < 3) {
+                // 极少数界面所有节点都自报不可见（刚切窗、正在动画），放宽成只看坐标是否在屏幕内。
+                all.clear();
+                collect(root, all, 0, pkg, screen, false);
+            }
+
+            AccessibilityNodeInfo focused = null;
+            try {
+                focused = root.findFocus(AccessibilityNodeInfo.FOCUS_INPUT);
+            } catch (Exception ignored) {
+                // ignore
+            }
 
             JSONArray nodes = new JSONArray();
-            AccessibilityNodeInfo focused = root.findFocus(AccessibilityNodeInfo.FOCUS_INPUT);
+            JSONArray inputs = new JSONArray();
+            java.util.HashSet<String> seen = new java.util.HashSet<>();
             int emitted = 0;
+            int fieldIndex = 0;
             for (AccessibilityNodeInfo node : all) {
                 if (emitted >= MAX_NODES) break;
                 JSONObject item = describe(node, focused);
                 if (item == null) continue;
+                // Compose/WebView 里同一段文字常被父子节点各报一次，按「文字+位置」去重。
+                String key = item.optString("text") + "|" + item.optString("bounds") + "|" + item.optString("class");
+                if (!seen.add(key)) continue;
                 nodes.put(item);
                 emitted += 1;
+                if (item.optBoolean("editable", false)) {
+                    JSONObject field = new JSONObject();
+                    field.put("index", fieldIndex);
+                    field.put("hint", item.optString("hint"));
+                    field.put("text", item.optString("text"));
+                    field.put("bounds", item.optString("bounds"));
+                    field.put("x", item.optInt("x"));
+                    field.put("y", item.optInt("y"));
+                    if (item.has("id")) field.put("id", item.optString("id"));
+                    if (item.optBoolean("focused", false)) field.put("focused", true);
+                    inputs.put(field);
+                    fieldIndex += 1;
+                }
             }
             out.put("nodes", nodes);
             out.put("node_count", emitted);
+            out.put("inputs", inputs);
             out.put("truncated", all.size() > emitted);
-            out.put("hint", "坐标是屏幕坐标，可直接用 tap 点按 x/y；有文字的直接用 tap_text 更稳。");
+            out.put("hint", "只返回当前屏幕上真正可见的节点（没打开的抽屉、后台窗口不会出现）。"
+                    + "坐标是屏幕坐标，点带文字的控件优先用 screen_click 的 text；"
+                    + "要输入文字时看 inputs，有多个输入框就传 target 指名，或先点一下目标框。");
         } catch (Exception error) {
             try {
                 out.put("ok", false);
@@ -243,13 +281,53 @@ public class ScreenAccessibilityService extends AccessibilityService {
         return out.toString();
     }
 
-    private void collect(AccessibilityNodeInfo node, List<AccessibilityNodeInfo> out, int depth) {
-        if (node == null || out.size() > 2000) return;
+    /**
+     * 广度收集节点。visibleOnly=true 时整棵不可见子树直接跳过——
+     * 之前会读到没打开的侧边抽屉里的会话列表，就是因为它虽然不在屏上但节点还挂在树上。
+     */
+    private void collect(AccessibilityNodeInfo node, List<AccessibilityNodeInfo> out, int depth,
+                         String pkg, Rect screen, boolean visibleOnly) {
+        if (node == null || depth > 60 || out.size() > 4000) return;
+        Rect bounds = new Rect();
+        if (!boundsOf(node, screen, bounds)) return;
+        if (visibleOnly && !isNodeVisible(node)) return;
+        CharSequence nodePkg = node.getPackageName();
+        if (pkg != null && !pkg.isEmpty() && nodePkg != null && !pkg.contentEquals(nodePkg)) return;
         out.add(node);
         int count = node.getChildCount();
         for (int i = 0; i < count; i += 1) {
             AccessibilityNodeInfo child = node.getChild(i);
-            if (child != null) collect(child, out, depth + 1);
+            if (child != null) collect(child, out, depth + 1, pkg, screen, visibleOnly);
+        }
+    }
+
+    private boolean isNodeVisible(AccessibilityNodeInfo node) {
+        try {
+            return node.isVisibleToUser();
+        } catch (Exception error) {
+            return true;
+        }
+    }
+
+    /** 节点在屏幕上的范围；完全在屏外（还没展开的抽屉、被顶走的旧窗口）就当不存在。 */
+    private boolean boundsOf(AccessibilityNodeInfo node, Rect screen, Rect out) {
+        try {
+            node.getBoundsInScreen(out);
+            if (out.width() <= 0 || out.height() <= 0) return false;
+            Rect visible = new Rect(out);
+            return visible.intersect(screen);
+        } catch (Exception error) {
+            return false;
+        }
+    }
+
+    private String appLabel(String pkg) {
+        if (pkg == null || pkg.isEmpty()) return "";
+        try {
+            android.content.pm.PackageManager pm = getPackageManager();
+            return pm.getApplicationLabel(pm.getApplicationInfo(pkg, 0)).toString();
+        } catch (Exception error) {
+            return "";
         }
     }
 
@@ -306,8 +384,15 @@ public class ScreenAccessibilityService extends AccessibilityService {
     private String doTapText(String wanted, int occurrence) {
         AccessibilityNodeInfo root = getRootInActiveWindow();
         if (root == null) return errorJson("tap_text", "当前没有可操作的窗口");
+        DisplayMetrics metrics = getResources().getDisplayMetrics();
+        Rect screen = new Rect(0, 0, metrics.widthPixels, metrics.heightPixels);
+        String pkg = root.getPackageName() == null ? "" : root.getPackageName().toString();
         List<AccessibilityNodeInfo> all = new ArrayList<>();
-        collect(root, all, 0);
+        collect(root, all, 0, pkg, screen, true);
+        if (all.size() < 3) {
+            all.clear();
+            collect(root, all, 0, pkg, screen, false);
+        }
 
         List<AccessibilityNodeInfo> exact = new ArrayList<>();
         List<AccessibilityNodeInfo> loose = new ArrayList<>();
@@ -319,10 +404,10 @@ public class ScreenAccessibilityService extends AccessibilityService {
         }
         List<AccessibilityNodeInfo> matches = exact.size() >= occurrence ? exact : (loose.isEmpty() ? exact : loose);
         if (matches.isEmpty()) {
-            return errorJson("tap_text", "界面上没找到「" + wanted + "」，先 dump 一次看看现在是什么界面");
+            return errorJson("tap_text", "当前屏幕上没找到「" + wanted + "」，先 screen_read 一次看看现在是什么界面");
         }
         if (matches.size() < occurrence) {
-            return errorJson("tap_text", "只找到 " + matches.size() + " 个「" + wanted + "」，没有第 " + occurrence + " 个");
+            return errorJson("tap_text", "屏幕上只有 " + matches.size() + " 个「" + wanted + "」，没有第 " + occurrence + " 个");
         }
         AccessibilityNodeInfo target = matches.get(occurrence - 1);
 
@@ -354,43 +439,188 @@ public class ScreenAccessibilityService extends AccessibilityService {
             out.put("occurrence", occurrence);
             out.put("method", method);
             out.put("matched", matches.size());
+            out.put("at", (bounds.left + bounds.right) / 2 + "," + (bounds.top + bounds.bottom) / 2);
         } catch (Exception ignored) {
             // ignore
         }
         return out.toString();
     }
 
-    private String doInputText(String text) {
+    private String doInputText(String text, String targetArg) {
         AccessibilityNodeInfo root = getRootInActiveWindow();
         if (root == null) return errorJson("input", "当前没有可操作的窗口");
-        AccessibilityNodeInfo target = root.findFocus(AccessibilityNodeInfo.FOCUS_INPUT);
-        if (target == null || !target.isEditable()) {
-            List<AccessibilityNodeInfo> all = new ArrayList<>();
-            collect(root, all, 0);
-            for (AccessibilityNodeInfo node : all) {
-                if (node.isEditable()) {
-                    node.performAction(AccessibilityNodeInfo.ACTION_FOCUS);
-                    target = node;
-                    break;
-                }
+        DisplayMetrics metrics = getResources().getDisplayMetrics();
+        Rect screen = new Rect(0, 0, metrics.widthPixels, metrics.heightPixels);
+        String pkg = root.getPackageName() == null ? "" : root.getPackageName().toString();
+        List<AccessibilityNodeInfo> all = new ArrayList<>();
+        collect(root, all, 0, pkg, screen, true);
+        if (all.size() < 3) {
+            all.clear();
+            collect(root, all, 0, pkg, screen, false);
+        }
+
+        List<AccessibilityNodeInfo> fields = new ArrayList<>();
+        for (AccessibilityNodeInfo node : all) {
+            try {
+                if (node.isEditable()) fields.add(node);
+            } catch (Exception ignored) {
+                // ignore
             }
         }
-        if (target == null) return errorJson("input", "界面上没有找到输入框，先用 tap_text / tap 点一下输入框再输入");
+        if (fields.isEmpty()) {
+            return errorJson("input", "当前屏幕上看不到输入框：先 screen_click 点一下要输入的框，再调 screen_input");
+        }
+
+        String target = targetArg == null ? "" : targetArg.trim();
+        AccessibilityNodeInfo picked = null;
+        if (!target.isEmpty()) {
+            picked = pickFieldByTarget(fields, target);
+            if (picked == null) {
+                return errorJson("input", "屏幕上没找到和「" + target + "」对得上的输入框。现有输入框："
+                        + fieldSummary(fields) + "。换个 target（用 hint / id 里的词），或者先点一下目标输入框");
+            }
+        }
+        if (picked == null) picked = pickField(fields, screen);
+
+        String via = "set_text";
         Bundle args = new Bundle();
         args.putCharSequence(AccessibilityNodeInfo.ACTION_ARGUMENT_SET_TEXT_CHARSEQUENCE, text);
-        boolean ok = target.performAction(AccessibilityNodeInfo.ACTION_SET_TEXT, args);
+        boolean ok = picked.performAction(AccessibilityNodeInfo.ACTION_SET_TEXT, args);
         if (!ok) {
-            // 有些输入法控件不认 SET_TEXT，退回「聚焦 + 粘贴」。
-            target.performAction(AccessibilityNodeInfo.ACTION_FOCUS);
+            // 有些输入框要先真的被点一下才肯收文字。
+            Rect bounds = new Rect();
+            picked.getBoundsInScreen(bounds);
+            dispatchTap((bounds.left + bounds.right) / 2, (bounds.top + bounds.bottom) / 2, 60L);
+            sleep(240);
+            AccessibilityNodeInfo again = null;
+            AccessibilityNodeInfo latest = getRootInActiveWindow();
+            if (latest != null) {
+                try {
+                    again = latest.findFocus(AccessibilityNodeInfo.FOCUS_INPUT);
+                } catch (Exception ignored) {
+                    // ignore
+                }
+            }
+            AccessibilityNodeInfo targetNode = (again != null && again.isEditable()) ? again : picked;
+            ok = targetNode.performAction(AccessibilityNodeInfo.ACTION_SET_TEXT, args);
+            via = "tap+set_text";
+        }
+        if (!ok) {
+            // 有些控件不认 SET_TEXT，退回「聚焦 + 粘贴」。
+            picked.performAction(AccessibilityNodeInfo.ACTION_FOCUS);
             android.content.ClipboardManager clipboard =
                     (android.content.ClipboardManager) getSystemService(CLIPBOARD_SERVICE);
             if (clipboard != null) {
                 clipboard.setPrimaryClip(android.content.ClipData.newPlainText("deepsleep", text));
-                ok = target.performAction(AccessibilityNodeInfo.ACTION_PASTE);
+                ok = picked.performAction(AccessibilityNodeInfo.ACTION_PASTE);
+                via = "paste";
             }
         }
-        if (!ok) return errorJson("input", "输入失败：输入框不接受直接写入，请手动输入或用 shell 的 input text");
-        return okJson("input", "已输入 " + text.length() + " 个字符");
+        if (!ok) return errorJson("input", "输入失败：输入框不接受写入，请手动输入或用 shell 的 input text");
+
+        JSONObject out = new JSONObject();
+        Rect bounds = new Rect();
+        picked.getBoundsInScreen(bounds);
+        try {
+            out.put("ok", true);
+            out.put("action", "input");
+            out.put("chars", text.length());
+            out.put("via", via);
+            out.put("field_hint", Build.VERSION.SDK_INT >= Build.VERSION_CODES.O ? str(picked.getHintText()) : "");
+            String id = str(picked.getViewIdResourceName());
+            if (!id.isEmpty()) out.put("field_id", id);
+            out.put("field_at", (bounds.left + bounds.right) / 2 + "," + (bounds.top + bounds.bottom) / 2);
+        } catch (Exception ignored) {
+            // ignore
+        }
+        return out.toString();
+    }
+
+    /** 按 hint / 描述 / id / 附近文字挑输入框。 */
+    private AccessibilityNodeInfo pickFieldByTarget(List<AccessibilityNodeInfo> fields, String target) {
+        String needle = target.toLowerCase();
+        AccessibilityNodeInfo best = null;
+        int bestScore = 0;
+        for (AccessibilityNodeInfo node : fields) {
+            int score = 0;
+            String own = (str(node.getText()) + " " + str(node.getContentDescription()) + " "
+                    + (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O ? str(node.getHintText()) : "") + " "
+                    + str(node.getViewIdResourceName())).toLowerCase();
+            if (own.contains(needle)) score += 100;
+            AccessibilityNodeInfo parent = node.getParent();
+            for (int i = 0; i < 3 && parent != null; i += 1) {
+                String around = (labelOf(parent) + " " + str(parent.getViewIdResourceName())).toLowerCase();
+                if (around.contains(needle)) {
+                    score += 45;
+                    break;
+                }
+                parent = parent.getParent();
+            }
+            if (score > bestScore) {
+                bestScore = score;
+                best = node;
+            }
+        }
+        return best;
+    }
+
+    /**
+     * 没指定 target 时怎么选：默认挑「像聊天框」的那个。
+     * 搜索框会被压分，屏幕下半部分的、更宽的、带「发消息/说点什么」提示的会加分，已聚焦的优先。
+     */
+    private AccessibilityNodeInfo pickField(List<AccessibilityNodeInfo> fields, Rect screen) {
+        AccessibilityNodeInfo best = null;
+        int bestScore = Integer.MIN_VALUE;
+        for (AccessibilityNodeInfo node : fields) {
+            Rect bounds = new Rect();
+            node.getBoundsInScreen(bounds);
+            int score = fieldScore(node, screen, bounds);
+            if (score > bestScore) {
+                bestScore = score;
+                best = node;
+            }
+        }
+        return best;
+    }
+
+    private int fieldScore(AccessibilityNodeInfo node, Rect screen, Rect bounds) {
+        String haystack = (str(node.getText()) + " " + str(node.getContentDescription()) + " "
+                + (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O ? str(node.getHintText()) : "") + " "
+                + str(node.getViewIdResourceName())).toLowerCase();
+        int score = 0;
+        if (haystack.contains("搜索") || haystack.contains("search") || haystack.contains("查找")) {
+            score -= 45;
+        } else {
+            score += 20;
+        }
+        try {
+            if (node.isFocused()) score += 25;
+        } catch (Exception ignored) {
+            // ignore
+        }
+        if (bounds.top > screen.height() * 55 / 100) score += 25;
+        score += Math.min(20, bounds.width() * 20 / Math.max(1, screen.width()));
+        if (haystack.contains("发消息") || haystack.contains("说点什么") || haystack.contains("输入")
+                || haystack.contains("聊天")) {
+            score += 15;
+        }
+        return score;
+    }
+
+    private String fieldSummary(List<AccessibilityNodeInfo> fields) {
+        StringBuilder builder = new StringBuilder();
+        for (int i = 0; i < fields.size() && i < 6; i += 1) {
+            AccessibilityNodeInfo node = fields.get(i);
+            String label = labelOf(node);
+            if (label.isEmpty()) {
+                Rect bounds = new Rect();
+                node.getBoundsInScreen(bounds);
+                label = "(" + ((bounds.left + bounds.right) / 2) + "," + ((bounds.top + bounds.bottom) / 2) + ")";
+            }
+            if (i > 0) builder.append("；");
+            builder.append("#").append(i).append(" 《").append(label).append("》");
+        }
+        return builder.toString();
     }
 
     private boolean dispatchTap(int x, int y, long durationMs) {

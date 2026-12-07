@@ -305,9 +305,20 @@ export function accessibilitySwipe(x1, y1, x2, y2, ms = 400) {
   } catch (error) { return { ok: false, error: error.message } }
 }
 
-export function accessibilityInput(text) {
+export function accessibilityInput(text, target = '') {
   if (!a11yBridge('accessibilityInput')) return { ok: false, error: '当前环境不支持输入' }
-  try { return safeParse(window.DeepSleepAndroid.accessibilityInput(String(text))) }
+  try { return safeParse(window.DeepSleepAndroid.accessibilityInput(String(text), String(target || ''))) }
+  catch (error) { return { ok: false, error: error.message } }
+}
+
+export function hasLaunchAppBridge() {
+  return a11yBridge('launchApp')
+}
+
+/** 直接按名字/包名启动 App（AI 的 open_app 工具用）。 */
+export function launchApp(query) {
+  if (!a11yBridge('launchApp')) return { ok: false, error: '当前版本不支持直接启动应用，请更新 App' }
+  try { return safeParse(window.DeepSleepAndroid.launchApp(String(query || ''))) }
   catch (error) { return { ok: false, error: error.message } }
 }
 
