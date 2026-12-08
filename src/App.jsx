@@ -10,7 +10,8 @@ import ImportOverlay from './components/ImportOverlay.jsx'
 import Splash from './components/Splash.jsx'
 import Mascot from './components/Mascot.jsx'
 import NoticeDialog from './components/NoticeDialog.jsx'
-import { buildApiMessages, DEFAULT_MODEL, getModel, MODELS, streamChat, streamChatWithTools, uploadDeepSeekFile } from './lib/api.js'
+import ReleaseNotes from './components/ReleaseNotes.jsx'
+import { NETWORK_ERROR_TEXT, buildApiMessages, DEFAULT_MODEL, getModel, isNetworkFailure, MODELS, streamChat, streamChatWithTools, uploadDeepSeekFile } from './lib/api.js'
 import { importArchiveFile, summarizeImport } from './lib/archive.js'
 import { clearStoredSessions, loadApiConfig, loadSessions, saveApiConfig, saveSessions } from './lib/storage.js'
 import { canRunTools, getDeviceSnapshot, openExternalNative } from './lib/native.js'
@@ -18,6 +19,27 @@ import { runAgentLoop } from './lib/agent.js'
 import { parseWorkContent } from './lib/work.js'
 import { saveWorkFiles } from './lib/workspace.js'
 import { initGlass } from './lib/glass.js'
+
+/** 等页面回到前台再继续：切后台时 WebView 的连接会被系统掐掉，硬重试没用。 */
+const sleep = (ms, signal) => new Promise((resolve, reject) => {
+  if (signal?.aborted) { reject(new DOMException('Aborted', 'AbortError')); return }
+  const timer = window.setTimeout(() => {
+    signal?.removeEventListener?.('abort', onAbort)
+    resolve()
+  }, ms)
+  const onAbort = () => {
+    window.clearTimeout(timer)
+    reject(new DOMException('Aborted', 'AbortError'))
+  }
+  signal?.addEventListener?.('abort', onAbort, { once: true })
+})
+
+const waitUntilVisible = async (signal) => {
+  while (document.hidden) await sleep(600, signal)
+}
+
+const NETWORK_RETRY_HINT = '网络抖了一下，正在自动重连…'
+
 import { uid } from './lib/utils.js'
 
 const delay = (ms) => new Promise((resolve) => setTimeout(resolve, ms))
@@ -395,17 +417,32 @@ function AppShell() {
                   : '',
               })
             },
-            requestChat: (chatMessages, options) => streamChatWithTools({
-              apiKey: apiConfig.apiKey,
-              baseUrl: apiConfig.baseUrl,
-              model: effectiveModel,
-              deepThink,
-              messages: chatMessages,
-              tools: options?.tools,
-              signal: controller.signal,
-              onReasoning: options.onReasoning,
-              onDelta: options.onDelta,
-            }),
+            requestChat: async (chatMessages, options) => {
+              const contentBefore = content
+              for (let attempt = 0; ; attempt += 1) {
+                try {
+                  return await streamChatWithTools({
+                    apiKey: apiConfig.apiKey,
+                    baseUrl: apiConfig.baseUrl,
+                    model: effectiveModel,
+                    deepThink,
+                    messages: chatMessages,
+                    tools: options?.tools,
+                    signal: controller.signal,
+                    onReasoning: options.onReasoning,
+                    onDelta: options.onDelta,
+                  })
+                } catch (error) {
+                  if (error?.name === 'AbortError' || !isNetworkFailure(error)) throw error
+                  // 已经吐出内容再重试会重复，宁可停在半路。
+                  if (content !== contentBefore || attempt >= 2) throw error
+                  pushAgentState({ agentPhase: 'thinking', agentAction: '网络抖了一下，正在重连…' })
+                  notify(t(NETWORK_RETRY_HINT), 'info', 2200)
+                  await waitUntilVisible(controller.signal)
+                  await sleep(600 * (attempt + 1), controller.signal)
+                }
+              }
+            },
           })
           content = agentResult.content
           if (agentResult.reasoning) thinking = agentResult.reasoning
@@ -428,7 +465,7 @@ function AppShell() {
             notify(t('已停止生成'), 'info')
             return
           }
-          const message = error?.message || 'Agent 执行失败'
+          const message = isNetworkFailure(error) ? NETWORK_ERROR_TEXT : (error?.message || 'Agent 执行失败')
           finalize({ status: 'error', streamError: message, toolSteps, agentPhase: '', agentAction: '' })
           notify(message, 'error', 4800)
           if (/API Key|401/.test(message)) setSettingsOpen(true)
@@ -437,16 +474,28 @@ function AppShell() {
       }
 
       try {
-        const result = await streamChat({
-          apiKey: apiConfig.apiKey,
-          baseUrl: apiConfig.baseUrl,
-          model: effectiveModel,
-          deepThink,
-          messages,
-          signal: controller.signal,
-          onDelta: (delta, full) => { content = full; schedule() },
-          onReasoning: (delta, full) => { thinking = full; schedule() },
-        })
+        let result = null
+        for (let attempt = 0; !result; attempt += 1) {
+          try {
+            result = await streamChat({
+              apiKey: apiConfig.apiKey,
+              baseUrl: apiConfig.baseUrl,
+              model: effectiveModel,
+              deepThink,
+              messages,
+              signal: controller.signal,
+              onDelta: (delta, full) => { content = full; schedule() },
+              onReasoning: (delta, full) => { thinking = full; schedule() },
+            })
+          } catch (error) {
+            if (error?.name === 'AbortError' || !isNetworkFailure(error)) throw error
+            // 已经收到内容就保留下来，别把半截回复也清掉。
+            if (content.trim() || thinking.trim() || attempt >= 2) throw error
+            notify(t(NETWORK_RETRY_HINT), 'info', 2200)
+            await waitUntilVisible(controller.signal)
+            await sleep(600 * (attempt + 1), controller.signal)
+          }
+        }
         if (result.content) content = result.content
         if (result.reasoning) thinking = result.reasoning
         if (!content.trim() && !thinking.trim()) {
@@ -475,7 +524,7 @@ function AppShell() {
           notify(t('已停止生成'), 'info')
           return
         }
-        const message = error?.message || '生成失败，请稍后重试。'
+        const message = isNetworkFailure(error) ? NETWORK_ERROR_TEXT : (error?.message || '生成失败，请稍后重试。')
         finalize({ status: 'error', streamError: message })
         notify(message, 'error', 4800)
         if (/API Key|401/.test(message)) setSettingsOpen(true)
@@ -846,6 +895,7 @@ function AppShell() {
       <ImportOverlay state={importState} />
       <ToastStack toasts={toasts} />
       <NoticeDialog />
+      <ReleaseNotes notify={notify} />
 
       <input
         ref={importInputRef}

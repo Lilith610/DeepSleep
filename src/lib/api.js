@@ -19,6 +19,27 @@ export const MODELS = [
 
 export const DEFAULT_MODEL = 'deepseek-flash'
 
+/** 网络中途断掉的统一文案：Android 切后台时系统常把 WebView 的连接掐掉，不用吓得用户以为断网。 */
+export const NETWORK_ERROR_TEXT = '连接被系统掐断了（多半是切到后台导致的）。已保留已收到的内容，切回前台点「重试」或直接再发一条就行。'
+
+/** 判断是不是「网络层面」的失败，区别于 API Key / 余额这类业务错误。 */
+export function isNetworkFailure(error) {
+  if (!error || error.name === 'AbortError') return false
+  if (error.network === true) return true
+  if (error.name === 'TypeError') return true
+  return /network error|failed to fetch|load failed|net::ERR_|ERR_NETWORK|ERR_CONNECTION|ERR_INTERNET|network changed|connection (reset|closed|aborted)|socket hang up/i
+    .test(String(error.message || ''))
+}
+
+function tagNetworkError(error, partial = {}) {
+  const wrapped = new Error(NETWORK_ERROR_TEXT)
+  wrapped.network = true
+  wrapped.friendly = true
+  wrapped.cause = error
+  wrapped.partial = partial
+  return wrapped
+}
+
 export function getModel(id) {
   return MODELS.find((model) => model.id === id) || MODELS[0]
 }
@@ -428,16 +449,23 @@ export async function streamChat({
     }
   }
 
-  while (!finished) {
-    const { done, value } = await reader.read()
-    if (done) break
-    buffer += decoder.decode(value, { stream: true })
-    const parts = buffer.split('\n\n')
-    buffer = parts.pop() || ''
-    for (const part of parts) handleEvent(part)
+  try {
+    while (!finished) {
+      const { done, value } = await reader.read()
+      if (done) break
+      buffer += decoder.decode(value, { stream: true })
+      const parts = buffer.split('\n\n')
+      buffer = parts.pop() || ''
+      for (const part of parts) handleEvent(part)
+    }
+    if (buffer.trim()) handleEvent(buffer)
+  } catch (error) {
+    if (error?.name === 'AbortError') throw error
+    if (isNetworkFailure(error)) throw tagNetworkError(error, { content, reasoning })
+    throw error
+  } finally {
+    try { reader.releaseLock() } catch { /* ignore */ }
   }
-  if (buffer.trim()) handleEvent(buffer)
-  reader.releaseLock()
   return { content, reasoning, usage }
 }
 
@@ -608,16 +636,23 @@ export async function streamChatWithTools({
     }
   }
 
-  while (!finished) {
-    const { done, value } = await reader.read()
-    if (done) break
-    buffer += decoder.decode(value, { stream: true })
-    const parts = buffer.split('\n\n')
-    buffer = parts.pop() || ''
-    for (const part of parts) handleEvent(part)
+  try {
+    while (!finished) {
+      const { done, value } = await reader.read()
+      if (done) break
+      buffer += decoder.decode(value, { stream: true })
+      const parts = buffer.split('\n\n')
+      buffer = parts.pop() || ''
+      for (const part of parts) handleEvent(part)
+    }
+    if (buffer.trim()) handleEvent(buffer)
+  } catch (error) {
+    if (error?.name === 'AbortError') throw error
+    if (isNetworkFailure(error)) throw tagNetworkError(error, { content, reasoning })
+    throw error
+  } finally {
+    try { reader.releaseLock() } catch { /* ignore */ }
   }
-  if (buffer.trim()) handleEvent(buffer)
-  reader.releaseLock()
 
   const toolCalls = [...calls.entries()]
     .sort((a, b) => a[0] - b[0])

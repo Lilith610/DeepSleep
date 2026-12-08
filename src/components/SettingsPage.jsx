@@ -51,7 +51,7 @@ import { applyGlassBlur, getGlassBlur, GLASS_MAX, GLASS_MIN } from '../lib/glass
 import { useEscape } from '../lib/hooks.js'
 import { LANGUAGES, useI18n } from '../i18n/I18nContext.jsx'
 import { useAccountName } from '../lib/account.js'
-import { MASCOT_MODEL_MAX, readMascotFile, saveMascotModel, useMascotConfig } from '../lib/mascot.js'
+import { MASCOT_MODEL_MAX, inspectLive2DZip, readMascotFile, saveMascotModel, useMascotConfig } from '../lib/mascot.js'
 import { THEME_OPTIONS, useTheme } from '../theme/ThemeContext.jsx'
 import {
   appDirPath,
@@ -225,6 +225,11 @@ export default function SettingsPage({
     setMascotBusy(true)
     try {
       const buffer = await file.arrayBuffer()
+      const check = await inspectLive2DZip(buffer)
+      if (!check.ok) {
+        notify?.(t('这不是可用的 Live2D 模型包：{reason}。请换一个 Cubism 3/4 模型 zip 重新上传', { reason: check.reason }), 'error', 6000)
+        return
+      }
       const ok = await saveMascotModel(buffer, file.name)
       if (!ok) throw new Error(t('模型保存失败，可能是本机空间不足'))
       updateMascot({ mode: 'custom', customModel: file.name })

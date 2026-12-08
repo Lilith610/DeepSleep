@@ -18,6 +18,7 @@ import {
   accessibilityTapText,
   launchApp,
   canRunTools,
+  getCapabilityReport,
   hasAccessibilityBridge,
   openExternalNative,
   readFileToolAndroid,
@@ -53,6 +54,15 @@ const DEVICE_TOOLS = [
         },
         required: ['command'],
       },
+    },
+  },
+  {
+    type: 'function',
+    function: {
+      name: 'device_caps',
+      description: '查这台手机现在的执行能力：Root / Shizuku 是否授权、实际通道与 uid、无障碍是否开启。'
+        + '不确定能不能干活时先调它，不要凭猜测说「我没有权限」。',
+      parameters: { type: 'object', properties: {} },
     },
   },
   {
@@ -227,7 +237,48 @@ export function agentTools() {
   return canRunTools() ? [...DEVICE_TOOLS, ...screen, ...WEB_TOOLS] : [...screen, ...WEB_TOOLS]
 }
 
-const SYSTEM_PROMPT = `
+/**
+ * 每次对话开始时实时读一遍设备能力，直接写进提示词。
+ * 之前模型看不到「无障碍已开启 / Shizuku 已授权」，就会回一句「我没法用无障碍」，
+ * 或者反复用 id、pm 去试探权限，白烧好几轮。
+ */
+function capabilityBlock(caps = {}) {
+  const a11y = Boolean(caps.accessibility)
+  const ready = Boolean(caps.shell_ready)
+  const channelName = caps.channel === 'root'
+    ? 'root（uid=0）'
+    : caps.channel === 'shizuku'
+      ? `Shizuku / ADB（uid=${caps.uid}）`
+      : caps.channel === 'app'
+        ? '应用自身权限（没有 Root/Shizuku）'
+        : '正在探测'
+  return [
+    '【当前这台手机的实测能力】（每轮对话开始时实时读取，按事实用，不要自己猜、更不要反复试探）',
+    '【硬规则，优先级高于你过往的印象】上面这份能力表是刚刚在本机实测出来的，它就是事实。'
+      + '能力表说能用，就等于你能用：回答里禁止出现"我没有无障碍权限""我无法操作手机""我做不到""我没有权限读屏"这类话，'
+      + '也禁止先道歉再解释。真的拿不准，就先调 device_caps 或 screen_read 核实一次，再决定说什么；核实说能用就继续干。',
+    a11y
+      ? '- 无障碍：已开启（系统开关已开、服务已连接）。screen_read / screen_click / screen_input / screen_swipe / screen_key / open_app'
+        + ' 现在就能用，直接调用，不要犹豫、不要征求同意、不要先解释一堆。'
+      : caps.accessibility_enabled
+        ? '- 无障碍：系统里已经勾选，但服务这一秒还没连上。先直接调 screen_read 试一次（一般马上就通）；'
+          + '如果仍返回 ready=false，让用户去「设置 → 设备能力 → 无障碍」把开关关掉再打开一次。'
+        : '- 无障碍：未开启。screen_* 工具仍可调用，但会立刻返回 ready=false。这时告诉用户去「设置 → 设备能力 → 无障碍（AI 操控手机）」打开开关，不要重试同一条命令。',
+    ready
+      ? `- shell：${channelName}，run_shell 可用。直接执行命令，不要先跑 id / su -c id / pm list 之类去"验证权限"，那是白白多一轮。`
+      : '- shell：Root 和 Shizuku 都没授权，目前只有应用自身权限。am / pm 这类系统级命令多半会失败；打开 App 请用 open_app，不要用 am start。',
+    '- 打开应用：一律优先 open_app（原生，毫秒级）。run_shell 里写 am start / monkey 会被自动转成 open_app。',
+    '- 不确定权限就调 device_caps 工具，别靠猜。',
+  ].join('\n')
+}
+
+function buildSystemPrompt(caps) {
+  return `${capabilityBlock(caps)}
+
+${SYSTEM_PROMPT_BASE}`
+}
+
+const SYSTEM_PROMPT_BASE = `
 你运行在一个 Android 客户端里，拥有真实的执行能力：run_shell 能在这台手机上跑命令，read_file 能读文件，
 web_search 能联网检索、fetch_url 能读网页正文、open_url 能直接在手机上打开链接。
 你有联网能力：涉及实时信息就查，不要回答"我无法联网"；查到的内容要标注来源链接。
@@ -246,6 +297,7 @@ screen_input 输入文字，screen_swipe 滑动，screen_key 按返回/桌面，
 工作方式（严格遵守，为了快）：
 1. 用户给了任务，第一条回复就直接调用工具，不要先写一段"我这就去看看"的废话。
 2. 一次回复里可以并行给出多条 tool_calls。互不依赖的信息（可用内存、进程、磁盘、机型…）请在同一轮一次性发完。
+2b. 有先后依赖的步骤尽量用 `&&` / `;` 串成一条命令，减少来回轮次；每条命令都是一次真实进程启动。
 3. 命令要自包含、非交互。默认 45 秒超时，重的构建/解压/写大文件请显式传 timeout_ms（上限 120000）；输出一律用 "cmd | head -n 50" 之类限制，需要更多再加 tail。
 4. 命令与你在同一台设备上执行，用户能在 Download 目录看到结果。只要 exit_code 是 0 且 stdout 提到路径，就说明**已经写成功了**，不要再说「我没有权限/我做不到/我没法写到你手机里」。
 5. 超时或中断（stderr 里带「命令执行超时」）**不等于失败**：写文件的命令经常在写完才被超时打断。这时必须先用一条轻量命令确认产物（ls -l、wc -c、head -c 200），确认存在就如实说已完成。
@@ -285,6 +337,19 @@ function toToolMessage(toolCall, result) {
   return { role: 'tool', tool_call_id: toolCall.id, content: JSON.stringify(payload) }
 }
 
+/** 从 `am start -n pkg/.Act` / `am start -a ... -d ...` / `monkey -p pkg` 里抠出包名。 */
+function parseLaunchCommand(command) {
+  const text = String(command || '').trim()
+  // 只有「单纯打开 App」才转交原生；带 && ; | 的复合命令要原样交给 shell。
+  if (/[;&|]/.test(text)) return ''
+  if (!/^am\s+start\b|^monkey\b/.test(text)) return ''
+  const explicit = text.match(/(?:-n\s+|--component\s+)([A-Za-z0-9_.]+)\/[A-Za-z0-9_.$]+/)
+  if (explicit) return explicit[1]
+  const monkey = text.match(/monkey[^|;]*-p\s+([A-Za-z0-9_.]+)/)
+  if (monkey) return monkey[1]
+  return ''
+}
+
 function parseArgs(toolCall) {
   try { return JSON.parse(toolCall.function?.arguments || '{}') } catch { return null }
 }
@@ -296,11 +361,35 @@ async function executeToolCall(toolCall, signal) {
   if (signal?.aborted) return { code: -1, stdout: '', stderr: '已中断', elapsed: 0 }
   if (name === 'run_shell') {
     if (!args.command) return { code: -1, stdout: '', stderr: '缺少 command 参数', elapsed: 0 }
+    // am start / monkey -p 本质就是「打开一个 App」，交给原生 launchApp 是毫秒级，
+    // 走 shell 反而要过 Shizuku/su，还要等窗口起来，慢得多。
+    const launchTarget = parseLaunchCommand(String(args.command))
+    if (launchTarget) {
+      const startedAt = Date.now()
+      const launched = launchApp(launchTarget)
+      if (launched?.ok) {
+        return {
+          code: 0,
+          stdout: JSON.stringify({ ...launched, note: '已用原生 launchApp 直接拉起，比 am start 快' }),
+          stderr: '',
+          elapsed: Date.now() - startedAt,
+        }
+      }
+    }
     const requested = Number(args.timeout_ms)
     const timeout = Number.isFinite(requested) && requested > 0
       ? Math.min(MAX_COMMAND_TIMEOUT_MS, Math.max(5000, requested))
       : DEFAULT_COMMAND_TIMEOUT_MS
     return runShellTool(String(args.command), Boolean(args.use_root), timeout)
+  }
+  if (name === 'device_caps') {
+    const caps = getCapabilityReport()
+    return {
+      code: caps?.ok ? 0 : -1,
+      stdout: caps?.ok ? JSON.stringify(caps) : '',
+      stderr: caps?.ok ? '' : '当前环境拿不到设备能力（浏览器版）',
+      elapsed: 0,
+    }
   }
   if (name === 'read_file') {
     if (!args.path) return { code: -1, stdout: '', stderr: '缺少 path 参数', elapsed: 0 }
@@ -466,13 +555,14 @@ export async function runAgentLoop({
   maxSteps = MAX_AGENT_STEPS,
   signal,
 }) {
+  const systemPrompt = buildSystemPrompt(getCapabilityReport())
   const hasSystem = messages.some((message) => message.role === 'system')
   const history = messages.map((message) => (
     message.role === 'system'
-      ? { ...message, content: `${message.content}\n\n${SYSTEM_PROMPT}` }
+      ? { ...message, content: `${message.content}\n\n${systemPrompt}` }
       : message
   ))
-  if (!hasSystem) history.unshift({ role: 'system', content: SYSTEM_PROMPT })
+  if (!hasSystem) history.unshift({ role: 'system', content: systemPrompt })
 
   const steps = []
   let last = { content: '', usage: null, toolCalls: [] }

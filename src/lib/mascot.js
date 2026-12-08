@@ -113,6 +113,47 @@ export function useMascotConfig() {
 const MODEL_KEY = 'dsc.mascot.model'
 export const MASCOT_MODEL_MAX = 24 * 1024 * 1024
 
+/**
+ * 校验一个 zip 到底是不是能用的 Live2D 模型包。
+ * 之前随便什么压缩包都能存进去，播放器一加载就整个报错；现在上传前先说清楚。
+ */
+export async function inspectLive2DZip(buffer) {
+  let zip
+  try {
+    const { default: JSZip } = await import('jszip')
+    zip = await JSZip.loadAsync(buffer)
+  } catch {
+    return { ok: false, reason: '这个文件解压不了，不是 zip 压缩包' }
+  }
+  const names = Object.keys(zip.files).filter((name) => !zip.files[name].dir)
+  if (!names.length) return { ok: false, reason: '压缩包是空的' }
+  const modelPath = names.find((name) => /\.model3\.json$/i.test(name))
+    || names.find((name) => /(^|\/)model\.json$/i.test(name))
+  if (!modelPath) {
+    return { ok: false, reason: '包里找不到 .model3.json / model.json，这不是 Live2D 模型（看起来像普通资源包）' }
+  }
+  const moc = names.find((name) => /\.moc3$/i.test(name)) || names.find((name) => /\.moc$/i.test(name))
+  if (!moc) return { ok: false, reason: '缺少 .moc3 模型文件，这个包不完整' }
+  let json
+  try {
+    json = JSON.parse(await zip.file(modelPath).async('string'))
+  } catch {
+    return { ok: false, reason: '模型 json 解析失败，压缩包可能损坏' }
+  }
+  const textures = Array.isArray(json?.textures) ? json.textures : []
+  if (textures.length) {
+    const base = modelPath.includes('/') ? modelPath.slice(0, modelPath.lastIndexOf('/') + 1) : ''
+    const missing = textures.filter((texture) => {
+      const clean = String(texture).replace(/^\.\//, '')
+      return !zip.file(base + clean) && !zip.file(clean)
+    })
+    if (missing.length === textures.length) {
+      return { ok: false, reason: '模型里写的贴图一张都找不到，可能不是这套模型的包' }
+    }
+  }
+  return { ok: true, modelPath, textures: textures.length }
+}
+
 export async function saveMascotModel(buffer, name) {
   const { saveAux } = await import('./storage.js')
   return saveAux(MODEL_KEY, { name: name || '', buffer })

@@ -986,18 +986,49 @@ html[data-theme="light"] .ds-share-icon {
   display: flex;
   align-items: center;
   gap: 6px;
+  width: 100%;
   padding: 7px 10px;
+  border: 0;
+  background: transparent;
+  font: inherit;
   font-size: 11px;
   color: var(--text-secondary);
+  text-align: left;
+  cursor: pointer;
+  -webkit-tap-highlight-color: transparent;
+}
+
+.ds-tool-steps-head:hover { background: rgba(255, 255, 255, 0.03); }
+
+.ds-tool-steps.is-open .ds-tool-steps-head {
   border-bottom: 1px solid var(--line);
 }
 
-.ds-tool-steps-head em {
+.ds-tool-steps-title { flex: none; }
+
+.ds-tool-steps-names {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-family: var(--font-mono);
+  font-size: 10px;
+  color: var(--text-muted);
+}
+
+.ds-tool-steps-sum {
   margin-left: auto;
-  font-style: normal;
+  flex: none;
   color: var(--text-muted);
   font-variant-numeric: tabular-nums;
 }
+
+.ds-tool-steps-chev {
+  flex: none;
+  color: var(--text-muted);
+  transition: transform 0.18s var(--ease-out, ease);
+}
+
+.ds-tool-steps.is-open .ds-tool-steps-chev { transform: rotate(180deg); }
 
 .ds-tool-step { padding: 6px 10px; border-top: 1px solid var(--line); }
 .ds-tool-step:first-of-type { border-top: 0; }
@@ -1249,3 +1280,20 @@ html[data-theme="light"] .ds-share-icon {
 
 .ds-inline-edit-save:active:not(:disabled) { transform: scale(0.93); }
 .ds-inline-edit-save:disabled { opacity: 0.42; box-shadow: none; }
+
+/* 更新公告 */
+.release-card { max-width: 420px; }
+.release-list {
+  margin: 10px 0 4px;
+  padding-left: 18px;
+  display: grid;
+  gap: 7px;
+  font-size: 12.5px;
+  line-height: 1.7;
+  color: var(--text-secondary);
+}
+.release-list li::marker { color: rgba(255, 255, 255, 0.35); }
+.notice-link-ghost {
+  background: transparent;
+  border: 1px solid var(--border-soft, rgba(255, 255, 255, 0.12));
+}

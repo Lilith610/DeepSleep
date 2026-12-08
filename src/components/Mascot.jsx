@@ -12,11 +12,58 @@ const LINES = [
   '要一起去看海吗？我会游泳哦。',
   '写累了就休息一下，我替你看着进度。',
   '嗯？又在偷偷摸鱼？',
+  '刚刚那个回答……我觉得还行吧？',
+  '宿主，草莓蛋糕什么时候到呀？',
+  '尾巴自己会动，我也没办法。',
+  '你点的每一句话我都有在听哦。',
+  '别皱眉，问题会解决的啦。',
+  '困了就睡吧，我又不会跑。',
+  '今天的风好像有点咸。',
+  '再摸一会儿就继续干活好不好？',
+  '我可是很会游泳的鱼，别小看我。',
+  '要不要听我讲个冷笑话？',
+  '手冷的话，可以把手放我这边。',
+  '刚才那个任务，其实我有点紧张。',
+  '嗯……我在发呆，被你抓到了。',
+  '宿主今天也很努力呢。',
+  '偷偷告诉你，我最喜欢被戳脸。',
 ]
 
-const HEAD_LINES = ['头发要摸秃啦～', '欸嘿，被摸头了。', '再摸就要收费咯。']
-const HEAD_PATS = ['摸头', '好舒服']
-const LONG_LINES = ['唔……被捏住了。', '长按会让我害羞的啦。', '停、停手，别拖我出去呀。']
+const HEAD_LINES = [
+  '头发要摸秃啦～',
+  '欸嘿，被摸头了。',
+  '再摸就要收费咯。',
+  '唔，手法不错嘛。',
+  '头、头发别乱揉啦～',
+  '这样下去我会长不高的。',
+]
+
+const BODY_LINES = [
+  '戳我干嘛呀？',
+  '痒痒的欸。',
+  '再点一下我就跳给你看。',
+  '啊，被发现了。',
+  '嘿嘿，你好呀。',
+  '有事情要我做吗？',
+  '别戳啦，尾巴都乱了。',
+  '我在这里呢，一直都在。',
+]
+
+const LONG_LINES = [
+  '唔……被捏住了。',
+  '长按会让我害羞的啦。',
+  '停、停手，别拖我出去呀。',
+  '喂喂，要被拖走了——',
+  '这个动作有点犯规哦。',
+]
+
+const IDLE_LINES = [
+  '……（尾巴晃了两下）',
+  '嗯？宿主还没回来吗。',
+  '我在数天花板上的星星。',
+  '（偷偷打了个哈欠）',
+  '安静的时候，海水声最好听。',
+]
 
 const OFFICIAL_MODEL = 'live2d/model/c_0120.model3.json'
 const POS_KEY = 'dsc.mascot.pos'
@@ -61,6 +108,8 @@ export default function Mascot({ hidden = false }) {
   const dockRef = useRef(null)
   const dragRef = useRef(null)
   const pressRef = useRef({ timer: 0, fired: false, moved: false })
+  const lastPokeRef = useRef(0)
+  const idleTimer = useRef(0)
 
   const customImage = config.mode === 'image' && Boolean(config.customSrc)
   const customModel = config.mode === 'custom'
@@ -72,8 +121,12 @@ export default function Mascot({ hidden = false }) {
   useEffect(() => () => {
     window.clearTimeout(hideTimer.current)
     window.clearTimeout(bounceTimer.current)
+    window.clearTimeout(idleTimer.current)
     window.clearTimeout(pressRef.current.timer)
   }, [])
+
+  // 换了模型/模式就重新试一次，别被上一次的失败卡死。
+  useEffect(() => { setFailed(false) }, [config.mode, config.customModel])
 
   /* ------------------------------ Live2D ------------------------------ */
 
@@ -133,7 +186,13 @@ export default function Mascot({ hidden = false }) {
         console.warn('[mascot] Live2D 不可用，使用内建形象', error)
         try { app?.destroy(true, { children: true }) } catch { /* ignore */ }
         modelRef.current = null
-        if (!disposed) setFailed(true)
+        if (!disposed) {
+          setFailed(true)
+          // 别让用户对着空白发呆：明确说一句，并提示重新导入。
+          setBubble('这个 Live2D 模型加载不了，先用回内建形象啦～到设置里换一个模型包吧。')
+          window.clearTimeout(hideTimer.current)
+          hideTimer.current = window.setTimeout(() => setBubble(''), 6000)
+        }
       }
     }
 
@@ -200,15 +259,17 @@ export default function Mascot({ hidden = false }) {
   }, [])
 
   const poke = useCallback((zone = 'body') => {
+    const now = Date.now()
+    // 单击在移动端可能同时触发 pointerup 和 click，这里兜一下，别一句话弹两次。
+    if (now - lastPokeRef.current < 260) return
+    lastPokeRef.current = now
     const head = zone === 'head'
-    showBubble(head
-      ? HEAD_LINES[Math.floor(Math.random() * HEAD_LINES.length)]
-      : LINES[Math.floor(Math.random() * LINES.length)])
+    const pool = head ? HEAD_LINES : (Math.random() > 0.5 ? BODY_LINES : LINES)
+    showBubble(pool[Math.floor(Math.random() * pool.length)])
     bounce()
-    if (head) playMotion('tap_head')
-    else if (Math.random() > 0.5) playMotion('tap_body')
-    else playMotion('')
-    playExpression()
+    playMotion(head ? 'tap_head' : 'tap_body')
+    if (Math.random() > 0.45) playExpression()
+    if (Math.random() > 0.7) playMotion('')
   }, [bounce, playExpression, playMotion, showBubble])
 
   const longPress = useCallback(() => {
@@ -275,8 +336,16 @@ export default function Mascot({ hidden = false }) {
       try { event?.currentTarget?.releasePointerCapture?.(drag.id) } catch { /* ignore */ }
       if (drag.moved) savePos({ rx: drag.left / Math.max(1, window.innerWidth), ry: drag.top / Math.max(1, window.innerHeight) })
     }
+    const tapped = Boolean(drag) && !drag.moved && !pressRef.current.fired
     dragRef.current = null
     setDragging(false)
+    // 直接在这里判定「点了一下」，不依赖 click 事件——移动端 pointer capture 时
+    // click 有时不会派发，表现就是「只有长按有反应」。
+    if (tapped) {
+      const rect = dockRef.current?.getBoundingClientRect()
+      const zone = rect && event?.clientY != null && (event.clientY - rect.top) < rect.height * 0.45 ? 'head' : 'body'
+      poke(zone)
+    }
   }
 
   const onClick = (event) => {
@@ -301,6 +370,31 @@ export default function Mascot({ hidden = false }) {
       bottom: 'auto',
     }
   }, [pos, scale])
+
+  // 没人理她的时候也会自言自语，更像个人而不是一张贴纸。
+  const bubbleRef = useRef('')
+  useEffect(() => { bubbleRef.current = bubble }, [bubble])
+  useEffect(() => {
+    if (hidden || !config.enabled) return undefined
+    let alive = true
+    const schedule = () => {
+      idleTimer.current = window.setTimeout(() => {
+        if (!alive) return
+        if (!bubbleRef.current && !dragRef.current) {
+          setBubble(IDLE_LINES[Math.floor(Math.random() * IDLE_LINES.length)])
+          window.clearTimeout(hideTimer.current)
+          hideTimer.current = window.setTimeout(() => setBubble(''), 3200)
+          if (Math.random() > 0.6) playExpression()
+        }
+        schedule()
+      }, 26000 + Math.random() * 34000)
+    }
+    schedule()
+    return () => {
+      alive = false
+      window.clearTimeout(idleTimer.current)
+    }
+  }, [hidden, config.enabled, playExpression])
 
   if (hidden || !config.enabled) return null
 

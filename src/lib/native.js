@@ -24,6 +24,20 @@ export function requestShizuku() {
   return true
 }
 
+/** 当前通道总表：root / shizuku / 实际 uid / 无障碍 / 存储权限。 */
+export function getCapabilityReport() {
+  if (!hasNativeBridge() || typeof window.DeepSleepAndroid?.capabilityReport !== 'function') {
+    return { ok: false, root: false, shizuku_granted: false, shizuku_running: false, accessibility: false, channel: '', uid: -1, shell_ready: false }
+  }
+  try { return JSON.parse(window.DeepSleepAndroid.capabilityReport()) }
+  catch { return { ok: false, root: false, shizuku_granted: false, shizuku_running: false, accessibility: false, channel: '', uid: -1, shell_ready: false } }
+}
+
+export function reprobeChannel() {
+  if (!hasNativeBridge() || typeof window.DeepSleepAndroid?.reprobeChannel !== 'function') return false
+  try { window.DeepSleepAndroid.reprobeChannel(); return true } catch { return false }
+}
+
 export function checkRoot() {
   if (!hasNativeBridge()) return false
   window.DeepSleepAndroid.checkRoot()

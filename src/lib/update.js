@@ -3,7 +3,55 @@
 // 并且同时并发，第一个返回 JSON 的就赢，其余立即 abort。
 
 export const REPO = 'Lilith610/DeepSleep'
-export const APP_VERSION = '1.3.2'
+export const APP_VERSION = '1.3.3'
+
+/**
+ * 每次发版往这里加一条，App 启动时若本地没看过这个版本就弹一次公告。
+ * 这样"更新通知"不依赖服务器，跟着 APK 一起走；QQ 群那边的通知由发布流程手动发。
+ */
+export const RELEASES = [
+  {
+    version: '1.3.3',
+    title: '1.3.3 · 切后台不再断线，能力提示词重写',
+    date: '2025-12-09',
+    items: [
+      '切到别的应用时不再弹 Network error：断流会自动重连，已收到的内容也保留。',
+      'AI 在提示词里就能读到「无障碍已开启」，不会再张口就说自己没权限。',
+      'AI 回复里不再列一长串小标题，聊天模式回答更像人话。',
+      '看板娘点一下就反应，台词和动作更丰富。',
+      '自定义 Live2D 模型上传前会校验，坏包不会再把页面搞崩。',
+    ],
+  },
+  {
+    version: '1.3.2',
+    title: '1.3.2 · 工具执行更快、记录可折叠',
+    date: '2025-12-08',
+    items: [
+      'Shizuku / root 通道探测后复用，命令执行更快。',
+      '执行记录支持一键折叠。',
+      'Live2D 加载失败自动回退内建形象。',
+    ],
+  },
+]
+
+const SEEN_RELEASE_KEY = 'dsc.seenRelease'
+
+/** 有没有没看过的新版本公告；有就返回那条 release。 */
+export function pendingRelease() {
+  try {
+    const seen = localStorage.getItem(SEEN_RELEASE_KEY)
+    if (!seen) return RELEASES[0] || null
+    const latest = RELEASES[0]
+    if (!latest) return null
+    return compareVersions(latest.version, seen) > 0 ? latest : null
+  } catch {
+    return RELEASES[0] || null
+  }
+}
+
+export function markReleaseSeen(version) {
+  try { localStorage.setItem(SEEN_RELEASE_KEY, version || APP_VERSION) } catch { /* ignore */ }
+}
 
 const API_BASE = `https://api.github.com/repos/${REPO}/releases/latest`
 const RELEASES_PAGE = `https://github.com/${REPO}/releases/latest`

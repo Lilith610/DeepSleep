@@ -63,6 +63,16 @@ public class DeviceBridge {
             "Mozilla/5.0 (Linux; Android 13) AppleWebKit/537.36 (KHTML, like Gecko) "
             + "Chrome/120.0 Mobile Safari/537.36";
     private volatile boolean rootAvailable = false;
+    /** Shizuku 权限检查走 binder，每轮工具调用都问一次会有几百毫秒抖动，这里做个短缓存。 */
+    private volatile long shizukuCacheAt = 0L;
+    private volatile boolean shizukuCacheGranted = false;
+    private static final long SHIZUKU_CACHE_MS = 3_000L;
+    /** 反射拿到的 Shizuku.newProcess，每次现找也很浪费。 */
+    private static Method shizukuNewProcessMethod;
+    /** 通道探测结果：谁最快就用谁，别每条命令都试一轮。 */
+    private volatile long channelProbeAt = 0L;
+    private volatile String probedChannel = "";
+    private volatile int probedUid = -1;
     /** 当前正在跑的工具进程，停止按钮用它真把命令掐掉。 */
     private volatile Process activeProcess = null;
     private volatile boolean cancelRequested = false;
@@ -73,6 +83,7 @@ public class DeviceBridge {
         this.webView = webView;
         shizukuListener = (requestCode, grantResult) -> {
             if (requestCode == SHIZUKU_REQUEST_CODE) {
+                invalidateShizukuCache();
                 emitStatus("shizuku-permission");
             }
         };
@@ -113,7 +124,31 @@ public class DeviceBridge {
 
     @JavascriptInterface
     public String getAccessibilityStatus() {
-        return ScreenAccessibilityService.statusJson();
+        try {
+            JSONObject out = new JSONObject(ScreenAccessibilityService.statusJson());
+            // ready=false 但系统里其实已经勾上了：这是「已启用、还没连上」，提示不一样。
+            out.put("enabled", isAccessibilityServiceEnabled());
+            return out.toString();
+        } catch (Throwable ignored) {
+            return ScreenAccessibilityService.statusJson();
+        }
+    }
+
+    private boolean isAccessibilityServiceEnabled() {
+        try {
+            android.view.accessibility.AccessibilityManager manager =
+                    (android.view.accessibility.AccessibilityManager) activity.getSystemService(
+                            android.content.Context.ACCESSIBILITY_SERVICE);
+            if (manager == null) return false;
+            String prefix = activity.getPackageName() + "/";
+            for (android.accessibilityservice.AccessibilityServiceInfo info
+                    : manager.getEnabledAccessibilityServiceList(android.accessibilityservice.AccessibilityServiceInfo.FEEDBACK_ALL_MASK)) {
+                if (info.getId() != null && info.getId().startsWith(prefix)) return true;
+            }
+            return false;
+        } catch (Throwable ignored) {
+            return false;
+        }
     }
 
     @JavascriptInterface
@@ -1315,8 +1350,20 @@ public class DeviceBridge {
                 StringBuilder notes = new StringBuilder();
                 String lastError = "";
 
-                // 先走上次成功的通道：省掉每条命令都去撞一遍没有权限的 su/Shizuku 的时间。
+                // 权限检查走 binder，一条命令问好几次会白等；开头问一次，后面全用这个值。
+                final boolean shizukuOk = hasShizukuPermission();
+                final boolean shizukuAlive = shizukuOk || shizukuRunning();
                 final String fast = preferredChannel;
+
+                // 上次成功过的是应用自身 shell，就直接用：零 binder、几乎零启动耗时。
+                if (process == null && "app".equals(fast) && !preferRoot) {
+                    try {
+                        process = new ProcessBuilder("/system/bin/sh", "-c", command).start();
+                        channel = "app";
+                    } catch (Throwable error) {
+                        lastError = "应用 shell 启动失败：" + error.getMessage();
+                    }
+                }
                 if (process == null && "root".equals(fast) && rootAvailable) {
                     try {
                         process = new ProcessBuilder("su", "-c", command).start();
@@ -1325,7 +1372,7 @@ public class DeviceBridge {
                         lastError = "su 启动失败：" + error.getMessage();
                     }
                 }
-                if (process == null && "shizuku".equals(fast) && hasShizukuPermission()) {
+                if (process == null && "shizuku".equals(fast) && shizukuOk) {
                     try {
                         process = newShizukuProcess(command);
                         channel = "shizuku";
@@ -1341,7 +1388,7 @@ public class DeviceBridge {
                         lastError = "su 启动失败：" + error.getMessage();
                     }
                 }
-                if (process == null && hasShizukuPermission()) {
+                if (process == null && shizukuOk) {
                     try {
                         process = newShizukuProcess(command);
                         channel = "shizuku";
@@ -1360,21 +1407,17 @@ public class DeviceBridge {
                 // 最后一档：应用自身权限的 shell。pm / getprop / ls 这类命令照样能用，
                 // 总比直接回一句"未授权"让模型卡住要好。
                 // Shizuku 已连接但没授权：主动弹一次授权，并明确告诉模型/用户该点哪里。
-                boolean shizukuReady = false;
-                try {
-                    shizukuReady = Shizuku.pingBinder();
-                } catch (Throwable ignored) {
-                    // ignore
-                }
-                if (process == null && shizukuReady && !hasShizukuPermission()) {
+                if (process == null && shizukuAlive && !shizukuOk) {
                     activity.runOnUiThread(this::requestShizuku);
-                    notes.append("[Shizuku 已运行但没有授权，已弹出授权框，请点『允许』后重试]\n");
+                    notes.append("[Shizuku 已运行但没授权，已弹出授权框，请点『允许』；这条命令先用应用权限执行]\n");
                 }
                 if (process == null) {
                     try {
                         process = new ProcessBuilder("/system/bin/sh", "-c", command).start();
                         channel = "app";
-                        notes.append("[未获得 Root/Shizuku，改用应用权限执行，系统级命令可能失败]\n");
+                        if (!rootAvailable && !shizukuOk) {
+                            notes.append("[当前只有应用权限：Root / Shizuku 都没授权，系统级命令会失败]\n");
+                        }
                         if (!lastError.isEmpty()) notes.append("[").append(lastError).append("]\n");
                     } catch (Throwable error) {
                         emitToolResult(callId, -1, "", "无法启动 shell：" + error.getMessage(), 0);
@@ -1586,9 +1629,13 @@ public class DeviceBridge {
     }
 
     private Process newShizukuProcess(String command) throws Exception {
-        Method method = Shizuku.class.getDeclaredMethod(
-                "newProcess", String[].class, String[].class, String.class);
-        method.setAccessible(true);
+        Method method = shizukuNewProcessMethod;
+        if (method == null) {
+            method = Shizuku.class.getDeclaredMethod(
+                    "newProcess", String[].class, String[].class, String.class);
+            method.setAccessible(true);
+            shizukuNewProcessMethod = method;
+        }
         return (Process) method.invoke(null, new String[]{"sh", "-c", command}, null, null);
     }
 
@@ -1637,12 +1684,128 @@ public class DeviceBridge {
         return diag.toString();
     }
 
+    private void invalidateShizukuCache() {
+        shizukuCacheAt = 0L;
+    }
+
     private boolean hasShizukuPermission() {
+        long now = System.currentTimeMillis();
+        if (shizukuCacheAt > 0 && now - shizukuCacheAt < SHIZUKU_CACHE_MS) return shizukuCacheGranted;
+        boolean granted = false;
         try {
-            return Shizuku.pingBinder() && Shizuku.checkSelfPermission() == PackageManager.PERMISSION_GRANTED;
+            granted = Shizuku.pingBinder() && Shizuku.checkSelfPermission() == PackageManager.PERMISSION_GRANTED;
+        } catch (Throwable ignored) {
+            granted = false;
+        }
+        shizukuCacheGranted = granted;
+        shizukuCacheAt = now;
+        return granted;
+    }
+
+    private boolean shizukuRunning() {
+        try {
+            return Shizuku.pingBinder();
         } catch (Throwable ignored) {
             return false;
         }
+    }
+
+    /**
+     * 探测一次「现在到底能用哪条通道、uid 是多少」，结果缓存一分钟。
+     * 只跑 `id` 这种毫秒级命令，三条通道全试也远快于让模型自己一条条试。
+     */
+    private void probeChannel(boolean force) {
+        long now = System.currentTimeMillis();
+        if (!force && channelProbeAt > 0 && now - channelProbeAt < 60_000L) return;
+        String channel = "app";
+        int uid = -1;
+        if (rootAvailable) {
+            Integer suUid = runUid(new String[]{"su", "-c", "id"}, 2_500L);
+            if (suUid != null && suUid == 0) {
+                channel = "root";
+                uid = 0;
+            }
+        }
+        if ("app".equals(channel) && hasShizukuPermission()) {
+            try {
+                Process process = newShizukuProcess("id");
+                String text = readProcess(process);
+                process.waitFor(1_500L, TimeUnit.MILLISECONDS);
+                int parsed = parseUid(text);
+                if (parsed > 0) {
+                    channel = "shizuku";
+                    uid = parsed;
+                }
+            } catch (Throwable ignored) {
+                // 换下一条通道
+            }
+        }
+        if ("app".equals(channel)) {
+            Integer appUid = runUid(new String[]{"/system/bin/sh", "-c", "id"}, 1_200L);
+            if (appUid != null) uid = appUid;
+        }
+        probedChannel = channel;
+        probedUid = uid;
+        channelProbeAt = System.currentTimeMillis();
+        if (!"app".equals(channel)) preferredChannel = channel;
+    }
+
+    private Integer runUid(String[] command, long timeoutMs) {
+        try {
+            Process process = new ProcessBuilder(command).redirectErrorStream(true).start();
+            String text = readProcess(process);
+            boolean finished = process.waitFor(timeoutMs, TimeUnit.MILLISECONDS);
+            if (!finished) {
+                try { process.destroyForcibly(); } catch (Throwable ignored) { /* ignore */ }
+                return null;
+            }
+            int uid = parseUid(text);
+            return uid >= 0 ? uid : null;
+        } catch (Throwable ignored) {
+            return null;
+        }
+    }
+
+    private static int parseUid(String text) {
+        if (text == null) return -1;
+        java.util.regex.Matcher matcher = java.util.regex.Pattern.compile("uid=(\\d+)").matcher(text);
+        if (matcher.find()) {
+            try { return Integer.parseInt(matcher.group(1)); } catch (Throwable ignored) { return -1; }
+        }
+        return -1;
+    }
+
+    /** 给前端/Agent 的一张「现在能用什么」的总表，避免模型反复试探或声称没权限。 */
+    @JavascriptInterface
+    public String capabilityReport() {
+        JSONObject out = new JSONObject();
+        try {
+            out.put("ok", true);
+            out.put("root", rootAvailable);
+            out.put("shizuku_running", shizukuRunning());
+            out.put("shizuku_granted", hasShizukuPermission());
+            out.put("accessibility", ScreenAccessibilityService.isReady());
+            out.put("accessibility_enabled", isAccessibilityServiceEnabled());
+            out.put("storage", activity.hasAllFilesAccess());
+            out.put("sdk", Build.VERSION.SDK_INT);
+            if (channelProbeAt == 0L) {
+                executor.execute(() -> probeChannel(true));
+                out.put("channel", "probing");
+                out.put("uid", -1);
+            } else {
+                out.put("channel", probedChannel);
+                out.put("uid", probedUid);
+            }
+            out.put("shell_ready", rootAvailable || hasShizukuPermission());
+        } catch (Throwable ignored) {
+            // ignore
+        }
+        return out.toString();
+    }
+
+    @JavascriptInterface
+    public void reprobeChannel() {
+        executor.execute(() -> probeChannel(true));
     }
 
     private void detectRoot() {
@@ -1659,6 +1822,8 @@ public class DeviceBridge {
             available = false;
         }
         rootAvailable = available;
+        invalidateShizukuCache();
+        probeChannel(true);
         emitStatus("root-check");
     }
 

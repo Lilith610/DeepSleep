@@ -706,19 +706,48 @@ function VersionSwitcher({ message, onSwitchVersion }) {
   )
 }
 
-/** Agent 执行记录：每条命令 + 退出码 + 输出摘要，默认折叠。 */
-function ToolSteps({ steps }) {
+/** Agent 执行记录：整块像「深度思考」一样可折叠，执行中自动展开，跑完自动收起。 */
+function ToolSteps({ steps, live = false }) {
   const { t } = useI18n()
+  const [open, setOpen] = useState(live)
   const [openId, setOpenId] = useState('')
-  if (!steps?.length) return null
+  const count = steps?.length || 0
+  const lastCount = useRef(count)
+
+  useEffect(() => {
+    if (live) setOpen(true)
+  }, [live, count])
+
+  useEffect(() => {
+    // 命令跑完、数量不再涨了 → 自动收起，只留一行摘要。
+    if (!live && count > 0 && lastCount.current === count) setOpen(false)
+    lastCount.current = count
+  }, [live, count])
+
+  if (!count) return null
+  const failed = steps.filter((step) => step.code !== 0).length
+  const totalSeconds = Math.round(steps.reduce((sum, step) => sum + (Number(step.elapsed) || 0), 0) / 100) / 10
+  const names = Array.from(new Set(steps.map((step) => step.name))).slice(0, 3).join(' · ')
+
   return (
-    <div className="ds-tool-steps">
-      <div className="ds-tool-steps-head">
+    <div className={cn('ds-tool-steps', open && 'is-open')}>
+      <button
+        type="button"
+        className="ds-tool-steps-head"
+        aria-expanded={open}
+        onClick={() => setOpen((value) => !value)}
+      >
         <TerminalSquare size={12} />
-        <span>{t('执行记录')}</span>
-        <em>{steps.length}</em>
-      </div>
-      {steps.map((step) => (
+        <span className="ds-tool-steps-title">{t('执行记录')}</span>
+        <span className="ds-tool-steps-names">{names}</span>
+        <span className="ds-tool-steps-sum">
+          {count > 0 ? `×${count}` : ''}
+          {failed > 0 ? ` · ${failed} 失败` : ''}
+          {totalSeconds > 0 ? ` · ${totalSeconds}s` : ''}
+        </span>
+        <ChevronDown size={12} className="ds-tool-steps-chev" />
+      </button>
+      {open && steps.map((step) => (
         <div key={step.id} className={cn('ds-tool-step', step.code === 0 ? 'is-ok' : 'is-fail')}>
           <button
             type="button"
@@ -984,7 +1013,7 @@ function Message({
                 <span>{message.streamError}</span>
               </div>
             )}
-            <ToolSteps steps={message.toolSteps} />
+            <ToolSteps steps={message.toolSteps} live={message.status === 'streaming'} />
             <SourceCard sources={sources} />
           </div>
         )}
