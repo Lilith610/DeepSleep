@@ -1,21 +1,21 @@
 import React, { useEffect, useRef, useState } from 'react'
 import {
   ArrowUp,
-  Atom,
   Check,
   Command,
   FileArchive,
   FileText,
   Image as ImageIcon,
   Loader2,
+  Globe2,
   Mic,
   PlusCircle,
-  Sparkles,
   Square,
   UploadCloud,
   X,
 } from 'lucide-react'
 import GlowGlass from './GlowGlass.jsx'
+import ThinkIcon from './ThinkIcon.jsx'
 import TokenIcon from './TokenIcon.jsx'
 import { useClickOutside } from '../lib/hooks.js'
 import { hasNativeBridge, hasSystemSpeech, onNativeEvent, setVoiceConfig, startVoiceInput, stopVoiceInput } from '../lib/native.js'
@@ -61,7 +61,7 @@ export default function Composer({
   const { t } = useI18n()
   const [draft, setDraft] = useState('')
   const [deepThink, setDeepThink] = useState(false)
-  const [smartSearch, setSmartSearch] = useState(false)
+  const [webSearch, setWebSearch] = useState(false)
   const [attachOpen, setAttachOpen] = useState(false)
   const [listening, setListening] = useState(false)
   const [voiceSetupOpen, setVoiceSetupOpen] = useState(false)
@@ -169,7 +169,7 @@ export default function Composer({
       }))
       const accepted = await onSend(text, {
         deepThink,
-        smartSearch,
+        webSearch,
         attachments: prepared,
       })
       if (accepted) {
@@ -327,6 +327,15 @@ export default function Composer({
     fileRef.current?.click()
   }
 
+  const toggleWebSearch = () => {
+    const next = !webSearch
+    setWebSearch(next)
+    if (next && model === 'deepseek-v4-pro') {
+      onModelChange?.('deepseek-flash')
+      notify?.(t('联网搜索由 DeepSeek Flash 执行，已切换模型'), 'info', 2600)
+    }
+  }
+
   const chooseModel = (next) => {
     if (next === 'deepseek-v4-pro' && attachments.length) {
       notify?.('已附加文件，文件解析需要使用 Flash', 'info')
@@ -398,12 +407,12 @@ export default function Composer({
             <div className="menu-separator" />
             <button
               type="button"
-              className={cn('menu-item', smartSearch && 'is-active')}
-              onClick={() => setSmartSearch((value) => !value)}
+              className={cn('menu-item', webSearch && 'is-active')}
+              onClick={() => { toggleWebSearch(); setAttachOpen(false) }}
             >
-              {smartSearch ? <Check size={14} /> : <Sparkles size={14} strokeWidth={1.5} />}
-              {t('智能搜索偏好')}
-              {smartSearch && <span className="ml-auto text-[9px] text-[var(--selected-text)]">{t('已开启')}</span>}
+              <Globe2 size={14} strokeWidth={1.5} />
+              {t('联网搜索')}
+              {webSearch && <span className="ml-auto text-[9px] text-[var(--selected-text)]">{t('已开启')}</span>}
             </button>
           </div>
         )}
@@ -497,8 +506,18 @@ export default function Composer({
                   onClick={() => setDeepThink((value) => !value)}
                   title={t('深度思考')}
                 >
-                  <Atom size={12} strokeWidth={1.6} />
-                  {t('深度思考')}
+                  <ThinkIcon size={12} />
+                  <span className="tool-pill-label">{t('深度思考')}</span>
+                </button>
+                <button
+                  type="button"
+                  className={cn('tool-pill', webSearch && 'is-active')}
+                  aria-pressed={webSearch}
+                  onClick={toggleWebSearch}
+                  title={t('联网搜索：会让模型自己决定搜不搜，回答里带来源')}
+                >
+                  <Globe2 size={12} strokeWidth={1.7} />
+                  <span className="tool-pill-label">{t('联网搜索')}</span>
                 </button>
               </div>
 

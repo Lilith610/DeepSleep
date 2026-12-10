@@ -231,7 +231,7 @@ function clampAttachmentText(text) {
 
 /* --------------------------------- messages -------------------------------- */
 
-export function buildApiMessages(session, { smartSearch = false, mode = 'chat', deviceSnapshot = null } = {}) {
+export function buildApiMessages(session, { smartSearch = false, webSearch = false, mode = 'chat', deviceSnapshot = null } = {}) {
   const systemParts = [
     '你是 DeepSeek，正在 DeepSleep 这个本地优先的对话续聊客户端里，接续用户从 DeepSeek 官方客户端导入的历史对话。',
     '请延续原有对话的语气与上下文，直接回答用户的新问题。不要提及系统提示、迁移过程或上下文截断，除非用户主动问起。',
@@ -240,6 +240,10 @@ export function buildApiMessages(session, { smartSearch = false, mode = 'chat', 
       ? '用户开启了「智能搜索」偏好，并且你有联网工具：web_search 用来检索，fetch_url 用来读网页正文，open_url 用来在手机上打开链接。'
         + '问题涉及实时信息、新闻、版本、价格或你不确定的事实时，先调用 web_search（可并行多条），需要细节再 fetch_url 打开结果；'
         + '回答里给出来源链接，不要编造链接或来源。'
+      : '',
+    webSearch
+      ? '用户开启了「联网搜索」，服务端的搜索工具已经声明好了：该搜的时候直接搜，不用解释，也不要声称自己不能联网。'
+        + '回答要基于检索到的网页，需要引用时用 Markdown 链接给出处；不要把来源链接编造成不存在的地址。'
       : '',
   ]
 
@@ -375,12 +379,20 @@ export async function streamChat({
   baseUrl = 'https://api.deepseek.com',
   model = DEFAULT_MODEL,
   deepThink = false,
+  webSearch = false,
   messages,
   signal,
   onDelta,
   onReasoning,
+  onSearch,
 }) {
   if (!apiKey) throw new Error('NO_API_KEY')
+  // DeepSeek 官方的服务端联网工具：搜索与抓取都在服务端完成，客户端不执行工具。
+  // 官方要求联网时使用 deepseek-flash，所以这里强制切换，避免 400。
+  const effectiveModel = webSearch ? 'deepseek-flash' : model
+  const tools = webSearch
+    ? [{ type: 'deepseek_web_search' }, { type: 'deepseek_read_url' }]
+    : null
   let response
   try {
     response = await fetch(endpoint(baseUrl, '/chat/completions'), {
@@ -390,12 +402,13 @@ export async function streamChat({
         Authorization: `Bearer ${apiKey}`,
       },
       body: JSON.stringify({
-        model,
+        model: effectiveModel,
         messages,
         stream: true,
         stream_options: { include_usage: true },
         thinking: { type: deepThink ? 'enabled' : 'disabled' },
         max_tokens: 8192,
+        ...(tools ? { tools } : {}),
       }),
       signal,
     })
@@ -418,6 +431,23 @@ export async function streamChat({
   let reasoning = ''
   let usage = null
   let finished = false
+  const sources = []
+  const seenSources = new Set()
+  const annotations = []
+
+  const pushSource = (item) => {
+    if (!item) return
+    const url = String(item.url || item.link || '').trim()
+    if (!/^https?:\/\//i.test(url)) return
+    const key = url.replace(/\/+$/, '').toLowerCase()
+    if (seenSources.has(key)) return
+    seenSources.add(key)
+    sources.push({
+      url,
+      title: String(item.title || item.site_name || item.siteName || url).trim(),
+      icon: item.site_icon || item.icon || '',
+    })
+  }
 
   const handleEvent = (chunk) => {
     const lines = chunk.split('\n')
@@ -434,7 +464,29 @@ export async function streamChat({
       if (payload.error) throw new Error(payload.error.message || '生成失败')
       if (payload.usage) usage = payload.usage
       const choice = payload.choices?.[0]
-      const delta = choice?.delta
+      if (!choice) continue
+      const delta = choice.delta
+
+      // 联网工具的过程事件（chat/completions 扩展字段，和 delta 平级）
+      const event = choice.server_tool_event
+      if (event && typeof event === 'object') {
+        if (event.type === 'call_started') {
+          const queries = Array.isArray(event.call?.action?.queries) ? event.call.action.queries : []
+          const url = event.call?.action?.url || ''
+          onSearch?.({
+            phase: 'start',
+            kind: event.call?.kind || 'search',
+            queries,
+            url,
+          })
+        } else if (event.type === 'call_completed') {
+          const call = event.call || {}
+          if (Array.isArray(call.sources)) call.sources.forEach(pushSource)
+          if (call.page?.url) pushSource(call.page)
+          onSearch?.({ phase: 'done', kind: call.kind || 'search', count: sources.length })
+        }
+      }
+
       if (delta) {
         if (typeof delta.reasoning_content === 'string' && delta.reasoning_content) {
           reasoning += delta.reasoning_content
@@ -444,8 +496,27 @@ export async function streamChat({
           content += delta.content
           onDelta?.(delta.content, content)
         }
+        // 完整调用记录与引用只在最后一个 chunk 下发一次
+        if (Array.isArray(delta.server_tool_calls)) {
+          for (const step of delta.server_tool_calls) {
+            for (const call of step?.calls || []) {
+              if (Array.isArray(call.sources)) call.sources.forEach(pushSource)
+              if (call.page?.url) pushSource(call.page)
+            }
+          }
+        }
+        if (Array.isArray(delta.annotations)) {
+          for (const note of delta.annotations) {
+            const cite = note?.url_citation
+            if (cite?.url) {
+              annotations.push(cite)
+              pushSource({ url: cite.url, title: cite.title })
+            }
+          }
+          onSearch?.({ phase: 'citations', count: sources.length })
+        }
       }
-      if (choice?.finish_reason) finished = true
+      if (choice.finish_reason) finished = true
     }
   }
 
@@ -466,7 +537,7 @@ export async function streamChat({
   } finally {
     try { reader.releaseLock() } catch { /* ignore */ }
   }
-  return { content, reasoning, usage }
+  return { content, reasoning, usage, sources, annotations, model: effectiveModel }
 }
 
 export function conversationApiMessagesForRetry(session) {

@@ -45,6 +45,8 @@ import { parseWorkContent } from '../lib/work.js'
 import { getSpeechState, getVoiceId, reSpeakWithVoice, subscribeSpeech, toggleSpeech, VOICES } from '../lib/speech.js'
 import { cn, formatClock } from '../lib/utils.js'
 import { useI18n } from '../i18n/I18nContext.jsx'
+import { openExternal } from '../lib/avatar.js'
+import ThinkIcon from './ThinkIcon.jsx'
 import {
   copyText,
   extractSources,
@@ -562,7 +564,7 @@ function ThinkingBox({ content, live, label, defaultOpen = false }) {
   return (
     <div className="thinking-box">
       <button type="button" className="thinking-trigger" data-open={open} onClick={() => setOpen((value) => !value)}>
-        <BrainCircuit size={13} />
+        <ThinkIcon size={13} />
         <span>{live ? (label || t('正在深度思考')) : t('已深度思考')}</span>
         {live && (
           <span className="inline-flex items-center gap-[3px]">
@@ -795,24 +797,28 @@ function SourceCard({ sources }) {
         <ul className="ds-sources-list">
           {sources.map((source) => (
             <li key={source.url}>
-              <a
+              <button
+                type="button"
                 className="ds-source-item"
-                href={source.url}
-                target="_blank"
-                rel="noreferrer noopener"
                 title={source.title}
+                onClick={() => {
+                  // 之前用 <a target="_blank">，WebView 里点一下会把整个 Activity 带走甚至闪退。
+                  try { openExternal(source.url) } catch { /* 打不开就算了，别把 App 拖下水 */ }
+                }}
               >
-                <img
-                  className="ds-source-favicon"
-                  src={source.favicon}
-                  alt=""
-                  loading="lazy"
-                  referrerPolicy="no-referrer"
-                  onError={(event) => { event.currentTarget.style.visibility = 'hidden' }}
-                />
+                {source.favicon ? (
+                  <img
+                    className="ds-source-favicon"
+                    src={source.favicon}
+                    alt=""
+                    loading="lazy"
+                    referrerPolicy="no-referrer"
+                    onError={(event) => { event.currentTarget.style.visibility = 'hidden' }}
+                  />
+                ) : null}
                 <span className="ds-source-domain">{source.domain}</span>
                 <span className="ds-source-title">{source.title}</span>
-              </a>
+              </button>
             </li>
           ))}
         </ul>
@@ -842,10 +848,13 @@ function Message({
   const [liked, setLiked] = useState(null)
   const [workView, setWorkView] = useState('result')
   const versionIndex = Number(message.versionIndex) || 0
-  const versionContent = Array.isArray(message.versions) && message.versions[versionIndex]
-    ? message.versions[versionIndex].content
-    : message.content
+  const versionEntry = Array.isArray(message.versions) && message.versions[versionIndex]
+    ? message.versions[versionIndex]
+    : null
+  const versionContent = versionEntry ? versionEntry.content : message.content
   const content = versionContent ?? message.content ?? ''
+  // 切到旧版本时，思考过程与来源也一起回到那一版，别新旧混着看。
+  const thinkingForDisplay = versionEntry ? (versionEntry.thinking || '') : (message.thinking || '')
   const work = useMemo(() => parseWorkContent(content), [content])
   const displayContent = work.cleanContent
   const arts = useMemo(
@@ -856,9 +865,10 @@ function Message({
   const sources = useMemo(() => {
     if (message.role !== 'assistant') return []
     // 流式输出阶段先不扫描链接，避免每个增量都跑一遍正则。
-    if (message.status === 'streaming' && !message.sources?.length) return []
-    return extractSources(displayContent, message.sources)
-  }, [message.role, message.status, displayContent, message.sources])
+    const versionSources = versionEntry?.sources?.length ? versionEntry.sources : message.sources
+    if (message.status === 'streaming' && !versionSources?.length) return []
+    return extractSources(displayContent, versionSources)
+  }, [message.role, message.status, displayContent, message.sources, versionEntry])
 
   // 版本切换时给正文一次柔和的淡入，不改 key 于流式增量，避免闪烁 / 重复挂载。
   const previousVersion = useRef(versionIndex)
@@ -938,8 +948,16 @@ function Message({
       data-message-id={message.id}
     >
       <div className="message-body">
+        {message.status === 'streaming' && message.webSearch && message.searchQuery ? (
+          <div className="ds-web-searching">
+            <Globe2 size={11} />
+            <span>{t('正在联网搜索')}</span>
+            <code>{message.searchQuery}</code>
+          </div>
+        ) : null}
+
         <ThinkingBox
-          content={message.thinking}
+          content={thinkingForDisplay}
           live={message.status === 'streaming' && !message.content}
           label={message.agentPhase === 'run' ? t('思考完了，正在动手') : (message.agentRound ? t('第 {n} 轮思考中', { n: message.agentRound }) : t('正在深度思考'))}
           defaultOpen={Boolean(message.generated)}

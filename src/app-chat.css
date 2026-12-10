@@ -227,13 +227,19 @@ html[data-theme="light"] .messages-inner .message.is-text-selectable ::selection
 
 .ds-source-item {
   display: flex;
+  width: 100%;
   min-width: 0;
   align-items: center;
   gap: 7px;
+  border: 0;
   border-radius: 8px;
+  background: transparent;
   padding: 6px 6px;
   color: var(--text-secondary);
+  font: inherit;
+  text-align: left;
   text-decoration: none;
+  cursor: pointer;
   transition: color 0.16s ease, background 0.16s ease;
 }
 
@@ -1296,4 +1302,26 @@ html[data-theme="light"] .ds-share-icon {
 .notice-link-ghost {
   background: transparent;
   border: 1px solid var(--border-soft, rgba(255, 255, 255, 0.12));
+}
+
+.ds-web-searching {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin: 4px 0 6px;
+  padding: 5px 9px;
+  border-radius: 999px;
+  background: rgba(126, 154, 255, 0.1);
+  border: 1px solid rgba(126, 154, 255, 0.22);
+  color: var(--text-secondary);
+  font-size: 10.5px;
+  width: fit-content;
+}
+.ds-web-searching code {
+  max-width: 220px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 10px;
+  color: var(--text-faint);
 }

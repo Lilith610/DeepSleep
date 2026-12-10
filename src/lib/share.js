@@ -175,6 +175,7 @@ function normalizeSource(item) {
     url,
     title: String(item.title || item.name || item.label || domain).trim() || domain,
     domain: String(item.domain || domain).replace(/^www\./, ''),
+    icon: typeof item.icon === 'string' && /^https?:\/\//i.test(item.icon) ? item.icon : '',
   }
 }
 
@@ -190,7 +191,8 @@ export function extractSources(content = '', explicitSources = null, limit = 6) 
     const key = source.url.replace(/\/+$/, '').toLowerCase()
     if (seen.has(key)) return
     seen.add(key)
-    result.push({ ...source, favicon: faviconFor(source.url, 64) })
+    // 优先用 DeepSeek 返回的站点图标；没有就别去第三方拉（国内经常连不上，还会拖慢首屏）。
+    result.push({ ...source, favicon: source.icon || '' })
   }
 
   if (Array.isArray(explicitSources)) explicitSources.forEach(push)

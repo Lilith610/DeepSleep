@@ -8029,3 +8029,10 @@ html.has-native-composer .chat-scroll {
   color: var(--selected-text, #101010);
   background: var(--text-primary);
 }
+
+/* 输入框工具条：窄屏时两个开关只留图标，别把「联网」挤没了 */
+@media (max-width: 400px) {
+  .composer-tools { gap: 4px; }
+  .tool-pill { padding: 0 6px; }
+  .tool-pill-label { display: none; }
+}

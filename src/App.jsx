@@ -40,6 +40,21 @@ const waitUntilVisible = async (signal) => {
 
 const NETWORK_RETRY_HINT = '网络抖了一下，正在自动重连…'
 
+/** 重新生成前把当前内容归档成版本；已经有多版就原样接上。 */
+function archiveVersions(message) {
+  if (!message) return []
+  if (Array.isArray(message.versions) && message.versions.length) return message.versions
+  if (!message.content && !message.thinking) return []
+  return [{
+    content: message.content || '',
+    thinking: message.thinking || '',
+    createdAt: message.createdAt,
+    sources: message.sources || [],
+    deepThink: message.deepThink,
+    model: message.model,
+  }]
+}
+
 import { uid } from './lib/utils.js'
 
 const delay = (ms) => new Promise((resolve) => setTimeout(resolve, ms))
@@ -219,7 +234,9 @@ function AppShell() {
     userText = '',
     deepThink = false,
     smartSearch = false,
+    webSearch = false,
     regenerate = false,
+    regen = null,
     mode = agentMode,
     files = [],
     model = selectedModel,
@@ -292,12 +309,13 @@ function AppShell() {
         createdAt: now,
         status: 'done',
         smartSearch: Boolean(smartSearch),
+        webSearch: Boolean(webSearch),
         deepThink: Boolean(deepThink),
         mode,
       })
     }
     const assistantMessage = {
-      id: uid('msg'),
+      id: regen?.targetId || uid('msg'),
       role: 'assistant',
       content: '',
       thinking: '',
@@ -307,6 +325,7 @@ function AppShell() {
       mode,
       model: effectiveModel,
       deepThink,
+      webSearch: Boolean(webSearch),
     }
     const fallbackTitle = uploadedAttachments[0]?.name || '文件分析'
     const title = (!working.title || working.title === '新对话')
@@ -327,7 +346,7 @@ function AppShell() {
     setActiveId(working.id)
 
     const deviceSnapshot = mode === 'work' ? getDeviceSnapshot() : null
-    const messages = buildApiMessages(working, { smartSearch, mode, deviceSnapshot })
+    const messages = buildApiMessages(working, { smartSearch, webSearch, mode, deviceSnapshot })
     const controller = new AbortController()
     streamRef.current = { controller, sessionId: working.id, messageId: assistantMessage.id }
     setIsStreaming(true)
@@ -335,8 +354,47 @@ function AppShell() {
 
     let content = ''
     let thinking = ''
+    let searchSources = []
     let timer = 0
     let finalized = false
+
+    // 重新生成 / 修改：旧内容归档成版本，新回答永远是最后一版。
+    const withVersions = (patch) => {
+      if (!regen) return patch
+      const versions = [...(regen.versions || []), {
+        content: patch.content ?? content,
+        thinking: patch.thinking ?? thinking,
+        createdAt: Date.now(),
+        sources: patch.sources || [],
+        deepThink,
+        model: effectiveModel,
+      }]
+      return { ...patch, versions, versionIndex: versions.length - 1 }
+    }
+
+    // 重新生成失败/中断时，把原来的那一版放回去，别让旧回答凭空消失。
+    const withRestore = (patch) => {
+      if (!regen) return patch
+      const archived = regen.versions || []
+      const last = archived[archived.length - 1]
+      return {
+        ...patch,
+        content: last ? last.content : content,
+        thinking: last ? last.thinking : thinking,
+        versions: archived,
+        versionIndex: Math.max(0, archived.length - 1),
+        sources: last?.sources || [],
+      }
+    }
+
+    const pushSearchState = (query) => {
+      updateAssistant(working.id, assistantMessage.id, {
+        content,
+        thinking,
+        webSearch: true,
+        searchQuery: query || '',
+      })
+    }
 
     const flush = () => {
       timer = 0
@@ -446,7 +504,7 @@ function AppShell() {
           })
           content = agentResult.content
           if (agentResult.reasoning) thinking = agentResult.reasoning
-          finalize({
+          finalize(withVersions({
             status: 'done',
             content,
             toolSteps: agentResult.steps,
@@ -455,18 +513,18 @@ function AppShell() {
             agentPhase: '',
             agentAction: '',
             streamError: '',
-          })
+          }))
           if (agentResult.limitReached) {
             notify(t('已达到 10 轮工具调用上限，先停下来避免继续消耗；需要接着查可以再发一条消息。'), 'info', 4000)
           }
         } catch (error) {
           if (error?.name === 'AbortError') {
-            finalize({ status: 'stopped', toolSteps, agentPhase: '', agentAction: '' })
+            finalize(withRestore({ status: 'stopped', toolSteps, agentPhase: '', agentAction: '' }))
             notify(t('已停止生成'), 'info')
             return
           }
           const message = isNetworkFailure(error) ? NETWORK_ERROR_TEXT : (error?.message || 'Agent 执行失败')
-          finalize({ status: 'error', streamError: message, toolSteps, agentPhase: '', agentAction: '' })
+          finalize(withRestore({ status: 'error', streamError: message, toolSteps, agentPhase: '', agentAction: '' }))
           notify(message, 'error', 4800)
           if (/API Key|401/.test(message)) setSettingsOpen(true)
         }
@@ -482,10 +540,16 @@ function AppShell() {
               baseUrl: apiConfig.baseUrl,
               model: effectiveModel,
               deepThink,
+              webSearch,
               messages,
               signal: controller.signal,
               onDelta: (delta, full) => { content = full; schedule() },
               onReasoning: (delta, full) => { thinking = full; schedule() },
+              onSearch: (info) => {
+                if (info?.phase === 'start') {
+                  pushSearchState(info.queries?.[0] || info.url || '')
+                }
+              },
             })
           } catch (error) {
             if (error?.name === 'AbortError' || !isNetworkFailure(error)) throw error
@@ -498,12 +562,21 @@ function AppShell() {
         }
         if (result.content) content = result.content
         if (result.reasoning) thinking = result.reasoning
+        if (Array.isArray(result.sources) && result.sources.length) searchSources = result.sources
         if (!content.trim() && !thinking.trim()) {
           finalize({ status: 'error', streamError: '模型没有返回内容，请重试。' })
           notify(t('模型没有返回内容，请重试'), 'error')
           return
         }
-        finalize({ status: 'done', streamError: '', usage: result.usage || null })
+        finalize(withVersions({
+          status: 'done',
+          streamError: '',
+          usage: result.usage || null,
+          sources: searchSources,
+          webSearch: Boolean(webSearch),
+          agentPhase: '',
+          agentAction: '',
+        }))
         // 工作模式的产物自动落进应用私目录，设置页里可以查看 / 删除。
         if (mode === 'work' && content) {
           try {
@@ -520,12 +593,12 @@ function AppShell() {
         }
       } catch (error) {
         if (error?.name === 'AbortError') {
-          finalize({ status: 'stopped' })
+          finalize(withRestore({ status: 'stopped' }))
           notify(t('已停止生成'), 'info')
           return
         }
         const message = isNetworkFailure(error) ? NETWORK_ERROR_TEXT : (error?.message || '生成失败，请稍后重试。')
-        finalize({ status: 'error', streamError: message })
+        finalize(withRestore({ status: 'error', streamError: message }))
         notify(message, 'error', 4800)
         if (/API Key|401/.test(message)) setSettingsOpen(true)
       }
@@ -555,6 +628,7 @@ function AppShell() {
       userText: text,
       deepThink: options?.deepThink,
       smartSearch: options?.smartSearch,
+      webSearch: options?.webSearch,
       mode: agentMode,
       files: options?.attachments || [],
       model: selectedModel,
@@ -597,7 +671,9 @@ function AppShell() {
     )))
     await startStream(withoutLast, {
       deepThink: Boolean(last.deepThink),
+      webSearch: Boolean(last.webSearch),
       regenerate: true,
+      regen: { targetId: last.id, versions: archiveVersions(last) },
       mode: last.mode || agentMode,
       model: last.model || selectedModel,
     })
@@ -631,9 +707,11 @@ function AppShell() {
         }],
       }
       setSessions((current) => current.map((item) => (item.id === base.id ? base : item)))
+      // 改过的提问重新回答：不要再塞一条重复的用户消息。
       await startStream(base, {
-        userText: text,
+        userText: '',
         deepThink: Boolean(session.messages[index + 1]?.deepThink),
+        webSearch: Boolean(session.messages[index + 1]?.webSearch || target.webSearch),
         mode: target.mode || agentMode,
         model: session.messages[index + 1]?.model || selectedModel,
       })
@@ -690,7 +768,9 @@ function AppShell() {
     setSessions((current) => current.map((session) => (session.id === truncated.id ? truncated : session)))
     await startStream(truncated, {
       deepThink: Boolean(target.deepThink),
+      webSearch: Boolean(target.webSearch),
       regenerate: true,
+      regen: { targetId: target.id, versions: archiveVersions(target) },
       mode: target.mode || agentMode,
       model: target.model || selectedModel,
     })
