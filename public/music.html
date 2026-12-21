@@ -1,0 +1,1733 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover,maximum-scale=1">
+<title>音乐</title>
+<style>
+  :root{
+    --ink:#17161f; --sub:#8a8899; --faint:#b0aec0;
+    --accent:#ff4d6a; --accent2:#ff7a59;
+    --card:rgba(255,255,255,.86);
+    --shadow:0 10px 26px rgba(25,20,50,.08);
+  }
+  *{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+  html,body{margin:0;min-height:100%}
+  body{
+    font-family:-apple-system,"PingFang SC","HarmonyOS Sans SC","Microsoft YaHei",system-ui,sans-serif;
+    color:var(--ink);
+    background:#f4f5f9;
+    background-image:
+      radial-gradient(50% 30% at 100% 0%, #ffe3ea 0%, transparent 62%),
+      radial-gradient(45% 30% at 0% 28%, #e7ecff 0%, transparent 65%),
+      radial-gradient(50% 34% at 92% 78%, #f1e6ff 0%, transparent 62%);
+    background-attachment:fixed;
+  }
+  .phone{width:100%;max-width:430px;margin:0 auto;min-height:100vh;padding:30px 16px 178px}
+  .topbar{display:flex;align-items:center;gap:10px;margin-top:4px}
+  .brand{font-size:23px;font-weight:800;letter-spacing:.5px;flex:none}
+  .topsearch{flex:1;min-width:0;display:flex;align-items:center;gap:6px;border-radius:999px;padding:0 12px;height:38px;background:#fff;box-shadow:0 6px 16px rgba(25,20,50,.06)}
+  .topsearch svg{width:16px;height:16px;stroke:#9b99ad;fill:none;stroke-width:1.9;flex:none}
+  .topsearch input{flex:1;min-width:0;border:0;background:transparent;outline:none;font-size:12.5px;color:var(--ink)}
+  .topsearch input::placeholder{color:#a5a3b5}
+  .avatar{width:36px;height:36px;border-radius:50%;flex:none;border:0;cursor:pointer;background:linear-gradient(150deg,#ff8fa3,#ffb38a);display:grid;place-items:center;color:#fff;font-size:14px;font-weight:800;box-shadow:0 6px 14px rgba(255,90,120,.25)}
+  .glass{background:var(--card);backdrop-filter:blur(20px) saturate(160%);-webkit-backdrop-filter:blur(20px) saturate(160%);border:1px solid rgba(255,255,255,.9);box-shadow:var(--shadow)}
+  .pill{border:0;border-radius:999px;padding:7px 14px;font-size:12px;font-weight:600;color:var(--accent);background:#fff;box-shadow:0 6px 14px rgba(25,20,50,.08);cursor:pointer}
+  .tabs{display:flex;gap:22px;margin:14px 0 8px;align-items:center}
+  .tab{font-size:17px;font-weight:700;color:#8d8ba0;padding:4px 0;position:relative;cursor:pointer}
+  .tab.on{color:var(--ink);font-size:18px}
+  .tab.on::after{content:"";position:absolute;left:50%;bottom:-2px;width:18px;height:3px;margin-left:-9px;border-radius:3px;background:var(--accent)}
+  .page{display:none}.page.on{display:block}
+  .hero{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:9px;margin-top:10px}
+  .hero-card{min-width:0;position:relative;height:118px;border-radius:18px;padding:12px;color:#fff;overflow:hidden;cursor:pointer;box-shadow:0 10px 22px rgba(25,20,50,.16);display:flex;flex-direction:column;justify-content:flex-end;background-size:cover;background-position:center}
+  .hero-card b{font-size:15px;font-weight:800;line-height:1.25;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;position:relative;z-index:1}
+  .hero-card span{font-size:10px;opacity:.86;margin-top:3px;position:relative;z-index:1;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  .hero-card i{position:absolute;right:10px;bottom:10px;font-style:normal;font-size:12px;opacity:.95;z-index:2}
+  .hero-card.p1{background-color:#e4546b;background-image:linear-gradient(160deg,rgba(0,0,0,.05),rgba(0,0,0,.55))}
+  .hero-card.p2{background-color:#2b2e3f;background-image:linear-gradient(160deg,rgba(0,0,0,.05),rgba(0,0,0,.6))}
+  .hero-card.p3{background-color:#5b6cff;background-image:linear-gradient(160deg,rgba(0,0,0,.05),rgba(0,0,0,.55))}
+  .sec-head{display:flex;align-items:center;gap:10px;margin:18px 0 4px}
+  .sec-head h2{font-size:18px;margin:0;font-weight:800}
+  .sec-head .more{margin-left:auto;font-size:11.5px;color:var(--sub);cursor:pointer}
+  .statusline{font-size:11px;color:var(--sub);margin:2px 0 8px}
+  .songlist{display:flex;flex-direction:column;gap:2px}
+  .song{display:flex;align-items:center;gap:11px;padding:8px 6px;border-radius:14px;cursor:pointer}
+  .song:active{background:rgba(0,0,0,.035)}
+  .song.playing{background:#fff;box-shadow:0 6px 16px rgba(25,20,50,.06)}
+  .cover{width:48px;height:48px;border-radius:10px;background:#eceaf4;flex:none;overflow:hidden;display:grid;place-items:center;font-size:16px;color:#b6b3c8;font-weight:700}
+  .cover img{width:100%;height:100%;object-fit:cover;display:block}
+  .meta{flex:1;min-width:0}
+  .meta .name{font-size:14.5px;font-weight:600;display:flex;align-items:center;gap:6px}
+  .meta .name .txt{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+  .meta .artist{font-size:11.5px;color:var(--sub);margin-top:3px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  .badge{font-size:9px;font-weight:700;color:var(--accent);background:rgba(255,77,106,.1);border-radius:5px;padding:1px 4px;flex:none}
+  .dur{font-size:10.5px;color:var(--faint);flex:none}
+  .heart{border:0;background:transparent;color:#cfccdc;font-size:16px;padding:4px;cursor:pointer;flex:none}
+  .heart.on{color:var(--accent)}
+  .eq{display:inline-flex;gap:2px;align-items:flex-end;height:12px;flex:none}
+  .eq i{width:2.5px;background:var(--accent);border-radius:2px;animation:eq .8s ease-in-out infinite}
+  .eq i:nth-child(2){animation-delay:.18s}.eq i:nth-child(3){animation-delay:.36s}
+  @keyframes eq{0%,100%{height:4px}50%{height:12px}}
+  .chart-grid{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-top:10px}
+  .chart-card{display:flex;gap:10px;align-items:center;padding:10px;border-radius:16px;cursor:pointer;background:#fff;box-shadow:var(--shadow)}
+  .chart-card .cover{width:52px;height:52px;border-radius:12px}
+  .chart-card .t{font-size:13.5px;font-weight:700;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  .chart-card .s{font-size:10px;color:var(--sub);margin-top:3px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  .book-grid{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-top:10px}
+  .book-card{border-radius:16px;overflow:hidden;cursor:pointer;background:#fff;box-shadow:var(--shadow)}
+  .book-card .art{width:100%;aspect-ratio:1;background:#eceaf4;display:grid;place-items:center;color:#fff;font-size:30px;font-weight:800;overflow:hidden}
+  .book-card .art img{width:100%;height:100%;object-fit:cover;display:block}
+  .book-card .info{padding:9px 10px 11px}
+  .book-card .t{font-size:13px;font-weight:600;line-height:1.35;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
+  .book-card .s{font-size:10.5px;color:var(--sub);margin-top:5px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  .backbar{display:flex;align-items:center;gap:10px;margin:8px 0 2px}
+  .backbar .back{border:0;background:#fff;border-radius:50%;width:32px;height:32px;display:grid;place-items:center;cursor:pointer;box-shadow:var(--shadow);font-size:16px;color:var(--ink)}
+  .backbar h2{font-size:17px;margin:0;font-weight:800;flex:1;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  .mine-head{display:flex;align-items:center;gap:14px;margin-top:12px;padding:18px;border-radius:20px;background:#fff;box-shadow:var(--shadow)}
+  .mine-avatar{width:56px;height:56px;border-radius:50%;background:linear-gradient(150deg,#ffb3c1,#ffd9b0);display:grid;place-items:center;color:#fff;font-size:22px;font-weight:800;flex:none}
+  .mine-head h3{margin:0;font-size:17px}
+  .mine-head p{margin:4px 0 0;font-size:11.5px;color:var(--sub)}
+  .mine-head .loginbtn{margin-left:auto;border:0;border-radius:999px;padding:8px 16px;background:var(--accent);color:#fff;font-size:12.5px;font-weight:700;cursor:pointer;box-shadow:0 8px 16px rgba(255,77,106,.25)}
+  .mine-stats{display:flex;gap:10px;margin-top:12px}
+  .mine-stat{flex:1;border-radius:16px;padding:12px;text-align:center;background:#fff;box-shadow:var(--shadow)}
+  .mine-stat b{display:block;font-size:20px;font-weight:800}
+  .mine-stat span{font-size:10.5px;color:var(--sub)}
+  .mini{position:fixed;left:50%;transform:translateX(-50%);bottom:74px;width:min(430px,calc(100% - 24px));display:flex;align-items:center;gap:10px;padding:8px 10px;border-radius:20px;z-index:20;cursor:pointer;background:#fff;box-shadow:0 10px 28px rgba(25,20,50,.12)}
+  .mini .cover{width:44px;height:44px;border-radius:50%}
+  .mini .meta .name{font-size:13.5px}
+  .mini .meta .artist{font-size:11px;color:var(--accent)}
+  .iconbtn{border:0;background:transparent;color:var(--ink);padding:6px 8px;border-radius:50%;cursor:pointer;display:grid;place-items:center}
+  .iconbtn svg{width:20px;height:20px;fill:currentColor}
+  .nav{position:fixed;left:50%;transform:translateX(-50%);bottom:10px;width:min(430px,calc(100% - 24px));height:56px;border-radius:20px;display:flex;align-items:center;justify-content:space-around;z-index:21;background:rgba(255,255,255,.9);backdrop-filter:blur(20px);box-shadow:0 10px 28px rgba(25,20,50,.12);border:1px solid rgba(255,255,255,.9)}
+  .nav button{border:0;background:transparent;display:flex;flex-direction:column;align-items:center;gap:2px;font-size:10px;color:#a3a1b3;cursor:pointer;padding:4px 18px;border-radius:12px}
+  .nav button svg{width:21px;height:21px;stroke:currentColor;fill:none;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
+  .nav button.on{color:var(--accent);font-weight:700}
+  .toast{position:fixed;left:50%;bottom:150px;transform:translateX(-50%) translateY(12px);background:rgba(20,19,30,.9);color:#fff;font-size:12px;padding:9px 16px;border-radius:999px;opacity:0;pointer-events:none;transition:.25s;z-index:90;max-width:82vw;text-align:center}
+  .toast.on{opacity:1;transform:translateX(-50%) translateY(0)}
+  /* 搜索层 */
+  .overlay{position:fixed;inset:0;z-index:40;background:#f4f5f9;transform:translateY(100%);transition:transform .3s cubic-bezier(.22,.9,.24,1);max-width:430px;margin:0 auto;display:flex;flex-direction:column;padding:30px 16px 16px}
+  .overlay.on{transform:translateY(0)}
+  .searchhead{display:flex;align-items:center;gap:8px}
+  .searchhead .back{border:0;background:transparent;font-size:24px;padding:0 6px;cursor:pointer;color:var(--ink)}
+  .searchhead input{flex:1;min-width:0;height:40px;border-radius:999px;border:0;background:#fff;padding:0 16px;font-size:14px;outline:none;color:var(--ink);box-shadow:var(--shadow)}
+  .searchhead .go{border:0;border-radius:999px;padding:9px 14px;font-size:12px;font-weight:700;color:#fff;background:var(--accent);cursor:pointer}
+  .overlay .songlist{margin-top:12px;overflow:auto;flex:1}
+  /* 弹层（登录 / 队列） */
+  .sheet{position:fixed;inset:0;z-index:70;display:flex;align-items:flex-end;justify-content:center;background:rgba(10,10,20,.45);backdrop-filter:blur(4px);opacity:0;pointer-events:none;transition:.22s}
+  .sheet.on{opacity:1;pointer-events:auto}
+  .sheet-card{width:min(430px,100%);background:#f7f7fb;border-radius:22px 22px 0 0;padding:10px 16px 26px;transform:translateY(30px);transition:.26s ease;max-height:78vh;overflow:auto}
+  .sheet.on .sheet-card{transform:none}
+  .sheet-handle{width:36px;height:4px;border-radius:4px;background:#d6d4e2;margin:2px auto 12px}
+  .sheet-title{font-size:16px;font-weight:800;margin:0 0 12px;display:flex;align-items:center;justify-content:space-between}
+  .sheet-title button{border:0;background:transparent;font-size:12px;color:var(--sub);cursor:pointer}
+  .login-list{display:flex;flex-direction:column;gap:8px}
+  .login-row{display:flex;align-items:center;gap:12px;padding:12px 14px;border-radius:16px;background:#fff;border:0;cursor:pointer;text-align:left;box-shadow:0 6px 14px rgba(25,20,50,.05);width:100%}
+  .login-row .logo{width:40px;height:40px;border-radius:12px;display:grid;place-items:center;color:#fff;font-size:17px;font-weight:800;flex:none}
+  .login-row .logo.netease{background:#e8383a}
+  .login-row .logo.qq{background:#1fc46a}
+  .login-row .logo.kugou{background:#3a7bfd}
+  .login-row .info{flex:1;min-width:0}
+  .login-row .info b{display:block;font-size:14px;font-weight:700}
+  .login-row .info span{display:block;font-size:11px;color:var(--sub);margin-top:2px}
+  .login-row .chev{color:#c3c1d2;font-size:16px}
+  .qr-wrap{display:flex;flex-direction:column;align-items:center;gap:10px;padding:6px 0 2px}
+  .qr-box{position:relative;width:212px;height:212px;border-radius:18px;background:#fff;box-shadow:0 8px 20px rgba(25,20,50,.07);display:grid;place-items:center;overflow:hidden}
+  .qr-box canvas{width:196px;height:196px;display:block}
+  .qr-mask{position:absolute;inset:0;background:rgba(255,255,255,.86);display:flex;align-items:center;justify-content:center;font-size:12px;color:var(--sub);text-align:center;padding:16px;line-height:1.7}
+  .qr-mask.hide{display:none}
+  .qr-status{font-size:12.5px;color:var(--sub);min-height:18px;text-align:center}
+  .qr-brand{display:flex;align-items:center;gap:8px;font-size:13px;font-weight:700;color:#333}
+  .qr-brand .dot{width:22px;height:22px;border-radius:7px;background:#e8383a;color:#fff;display:grid;place-items:center;font-size:12px}
+  .qr-refresh{border:0;border-radius:999px;padding:7px 18px;font-size:12px;font-weight:600;color:var(--accent);background:#fff;box-shadow:0 6px 14px rgba(25,20,50,.08);cursor:pointer}
+  .sheet-tip{font-size:10.5px;color:var(--sub);line-height:1.7;margin:10px 2px 0}
+  .queue-row{display:flex;align-items:center;gap:10px;padding:8px 6px;border-radius:12px;cursor:pointer}
+  .queue-row.on{background:#fff;box-shadow:0 4px 12px rgba(25,20,50,.05)}
+  /* 全屏播放器：封面模糊打底 + 白字（照酷狗） */
+  .player{position:fixed;inset:0;z-index:50;max-width:430px;margin:0 auto;overflow:hidden;transform:translateY(100%);transition:transform .34s cubic-bezier(.22,.9,.24,1);color:#fff}
+  .player.on{transform:translateY(0)}
+  .player-bg{position:absolute;inset:-60px;background:#2a2438 center/cover no-repeat;filter:blur(38px) brightness(.42) saturate(1.1);transform:scale(1.15);z-index:0}
+  .player-bg::after{content:"";position:absolute;inset:0;background:linear-gradient(180deg,rgba(0,0,0,.28),rgba(0,0,0,.42) 55%,rgba(0,0,0,.62))}
+  .player-in{position:relative;z-index:1;height:100%;display:flex;flex-direction:column;padding:30px 22px 22px}
+  .player-top{display:flex;align-items:center;justify-content:space-between;font-size:13px;font-weight:600}
+  .player-top .close{display:grid;place-items:center;width:34px;height:34px;cursor:pointer;border-radius:50%;background:rgba(0,0,0,.28)}
+  .player-top .close svg{width:24px;height:24px;fill:none;stroke:#fff;stroke-width:2;stroke-linecap:round}
+  .player-top .dots{letter-spacing:3px;opacity:.7;font-size:12px}
+  .player-top .p-heart{border:0;background:transparent;color:rgba(255,255,255,.85);font-size:19px;cursor:pointer;width:34px;height:34px;border-radius:50%;display:grid;place-items:center}
+  .player-top .p-heart.on{color:#ff5e86}
+  .bigcover{width:min(66vw,270px);aspect-ratio:1;border-radius:22px;margin:26px auto 16px;overflow:hidden;background:rgba(255,255,255,.12);box-shadow:0 24px 46px rgba(0,0,0,.35);display:grid;place-items:center;font-size:52px;color:rgba(255,255,255,.55);font-weight:800}
+  .bigcover img{width:100%;height:100%;object-fit:cover;display:block}
+  .bigname{font-size:22px;font-weight:800;text-align:center;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;letter-spacing:.3px}
+  .bigartist{font-size:12px;color:rgba(255,255,255,.7);text-align:center;margin-top:8px;display:flex;align-items:center;justify-content:center;gap:8px;flex-wrap:wrap}
+  .tag{font-size:9.5px;font-weight:700;padding:2px 6px;border-radius:5px;background:rgba(255,255,255,.16);color:rgba(255,255,255,.86)}
+  .lyrics{flex:1;min-height:0;position:relative;overflow-y:auto;overflow-x:hidden;text-align:center;margin:6px 0;scrollbar-width:none;-ms-overflow-style:none;mask-image:linear-gradient(180deg,transparent,#000 18%,#000 82%,transparent);-webkit-mask-image:linear-gradient(180deg,transparent,#000 18%,#000 82%,transparent);overscroll-behavior:contain;-webkit-overflow-scrolling:touch;touch-action:pan-y}
+  .lyrics::-webkit-scrollbar{display:none}
+  .lyrics-inner{display:flex;flex-direction:column;gap:12px;padding:42% 2px 44%}
+  .lyrics .ly{flex:none;font-size:13.5px;color:rgba(255,255,255,.5);line-height:1.7;max-height:46px;overflow:hidden;transition:font-size .2s,color .2s;cursor:pointer;padding:2px 0}
+  .lyrics .ly .ly-t{font-size:9px;font-weight:700;opacity:.45;margin-right:6px;letter-spacing:.3px}
+  .lyrics .ly.cur{font-size:18px;font-weight:800;color:#fff;max-height:64px}
+  .lyrics .ly.cur.solo{font-size:16px;font-weight:600;opacity:.9}
+  .lyrics .ly:active{color:rgba(255,255,255,.9)}
+  .progress{position:relative;height:22px;margin:0 0 2px;cursor:pointer;touch-action:none;display:flex;align-items:center}
+  .progress::before{content:"";position:absolute;left:0;right:0;height:3px;border-radius:3px;background:rgba(255,255,255,.22)}
+  .progress i{position:relative;z-index:1;display:block;height:3px;width:0;background:rgba(255,255,255,.92);border-radius:3px;pointer-events:none}
+  .progress .pthumb{position:absolute;z-index:2;top:50%;left:0;width:12px;height:12px;margin:-6px 0 0 -6px;border-radius:50%;background:#fff;box-shadow:0 2px 6px rgba(0,0,0,.35);pointer-events:none;transition:transform .15s}
+  .progress.dragging .pthumb{transform:scale(1.4)}
+  .progress .ptip{position:absolute;z-index:3;bottom:20px;left:0;transform:translateX(-50%);background:rgba(0,0,0,.66);color:#fff;font-size:10.5px;font-weight:600;padding:3px 8px;border-radius:8px;white-space:nowrap;opacity:0;pointer-events:none;transition:opacity .12s}
+  .progress.dragging .ptip{opacity:1}
+  .ptime{display:flex;justify-content:space-between;font-size:10.5px;color:rgba(255,255,255,.6);margin-bottom:10px}
+  .controls{display:flex;align-items:center;justify-content:space-between;padding:0 8px}
+  .ctrl{border:0;background:transparent;color:rgba(255,255,255,.88);cursor:pointer;padding:10px;border-radius:50%;display:grid;place-items:center;font-size:12px}
+  .ctrl svg{width:24px;height:24px;fill:currentColor}
+  .ctrl.mode{font-size:11px;font-weight:700;opacity:.8}
+  .playbig{width:64px;height:64px;border-radius:50%;border:0;color:#fff;background:rgba(255,255,255,.14);backdrop-filter:blur(10px);cursor:pointer;display:grid;place-items:center;box-shadow:0 10px 24px rgba(0,0,0,.22)}
+  .playbig svg{width:30px;height:30px;fill:#fff}
+  .player-actions{display:flex;justify-content:center;gap:10px;margin-top:16px}
+  .ghost{border:0;border-radius:999px;padding:8px 14px;font-size:11.5px;font-weight:600;color:rgba(255,255,255,.9);background:rgba(255,255,255,.12);cursor:pointer}
+
+  /* 歌单 */
+  .pl-list{display:flex;flex-direction:column;gap:8px;margin-top:8px}
+  .pl-row{display:flex;align-items:center;gap:12px;padding:10px 12px;border-radius:16px;background:#fff;box-shadow:var(--shadow);cursor:pointer}
+  .pl-row .pl-ic{width:46px;height:46px;border-radius:12px;background:linear-gradient(150deg,#ffb3c1,#ffd9b0);display:grid;place-items:center;color:#fff;font-size:18px;font-weight:800;flex:none}
+  .pl-row .pl-info{flex:1;min-width:0}
+  .pl-row .pl-info b{display:block;font-size:14px;font-weight:700;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  .pl-row .pl-info span{display:block;font-size:11px;color:var(--sub);margin-top:3px}
+  .pl-row .pl-more{color:#c3c1d2;font-size:16px}
+  .pl-empty{font-size:11.5px;color:var(--sub);padding:10px 4px;line-height:1.8}
+  .pl-add-btn{border:0;background:transparent;color:#b9b6c9;font-size:18px;font-weight:600;padding:4px 6px;cursor:pointer;flex:none;line-height:1}
+  .pl-add-btn:active{color:var(--accent)}
+  .pl-sheet-input{width:100%;height:44px;border-radius:14px;border:1px solid #e4e2ee;background:#fff;padding:0 14px;font-size:14px;outline:none;color:var(--ink)}
+  .pl-sheet-btn{width:100%;height:44px;border-radius:14px;border:0;background:var(--accent);color:#fff;font-size:14px;font-weight:700;margin-top:12px;cursor:pointer}
+  .pl-sheet-btn.ghost2{background:#eceaf4;color:var(--ink)}
+  .pl-sheet-hint{font-size:11px;color:var(--sub);line-height:1.7;margin:8px 2px 0}
+  .lyrics.book .ly{font-size:12px;line-height:1.7;max-height:84px;color:rgba(255,255,255,.56)}
+  .lyrics.book .ly.cur{font-size:14px;font-weight:600;max-height:170px;color:#fff}
+  .fx-row{margin-bottom:16px}
+  .fx-head{display:flex;align-items:center;justify-content:space-between;font-size:14px;color:var(--ink);margin-bottom:8px}
+  .fx-head b{font-weight:700}
+  .fx-head span{font-size:13px;font-weight:800;color:var(--accent)}
+  .fx-range{width:100%;height:26px;margin:0;accent-color:var(--accent)}
+  .fx-chips{display:flex;flex-wrap:wrap;gap:8px;margin-top:6px}
+  .fx-chips button{border:0;background:#eceaf4;color:#6c6885;font-size:12px;font-weight:700;padding:7px 12px;border-radius:999px;cursor:pointer}
+  .fx-chips button.on{background:var(--accent);color:#fff;box-shadow:0 4px 10px rgba(255,95,125,.25)}
+</style>
+</head>
+<body>
+<div class="phone">
+  <div class="topbar">
+    <div class="brand">音乐</div>
+    <div class="topsearch" id="topSearchBox">
+      <svg viewBox="0 0 24 24"><circle cx="11" cy="11" r="6.5"/><path d="M16 16l4.5 4.5"/></svg>
+      <input id="topSearchInput" placeholder="搜歌名、歌手、有声书" readonly>
+    </div>
+    <button class="avatar" id="avatarBtn">我</button>
+  </div>
+
+  <div id="view-home">
+    <div class="tabs">
+      <div class="tab on" data-tab="reco">推荐</div>
+      <div class="tab" data-tab="charts">榜单</div>
+    </div>
+    <section class="page on" id="page-reco">
+      <div class="hero">
+        <div class="hero-card p1" id="heroDaily"><b>每日推荐</b><span>换一批</span><i>▶</i></div>
+        <div class="hero-card p2" id="heroHot"><b>热门榜单</b><span>TOP500</span><i>▶</i></div>
+        <div class="hero-card p3" id="heroLike"><b>猜你喜欢</b><span>搜点什么</span><i>▶</i></div>
+      </div>
+      <div class="sec-head"><h2 id="secTitle">每日推荐</h2><span class="more" id="secMore">换一批 ↻</span></div>
+      <div class="statusline" id="homeStatus">正在加载…</div>
+      <div class="songlist" id="homeList"></div>
+    </section>
+    <section class="page" id="page-charts">
+      <div class="chart-grid" id="chartGrid"></div>
+    </section>
+  </div>
+
+  <div id="view-books" style="display:none">
+    <div style="display:flex;align-items:center;gap:8px;border-radius:999px;padding:6px 6px 6px 16px;margin-top:6px;background:#fff;box-shadow:var(--shadow)">
+      <input id="bookInput" placeholder="搜有声书、广播剧、电台" style="flex:1;min-width:0;border:0;background:transparent;outline:none;font-size:13.5px;color:var(--ink);padding:8px 0">
+      <button class="pill" id="bookSearchBtn">搜索</button>
+    </div>
+    <div class="sec-head"><h2 id="bookTitle">听书</h2><span class="more" id="bookMore"></span></div>
+    <div class="statusline" id="bookStatus">正在加载…</div>
+    <div class="book-grid" id="bookGrid"></div>
+    <div id="episodeWrap" style="display:none">
+      <div class="backbar"><button class="back" id="episodeBack">‹</button><h2 id="episodeTitle"></h2></div>
+      <div class="statusline" id="episodeStatus"></div>
+      <div class="songlist" id="episodeList"></div>
+    </div>
+  </div>
+
+  <div id="view-mine" style="display:none">
+    <div class="mine-head">
+      <div class="mine-avatar">♪</div>
+      <div>
+        <h3 id="mineName">未登录</h3>
+        <p id="mineSub">登录后同步收藏和歌单</p>
+      </div>
+      <button class="loginbtn" id="mineLoginBtn">登录</button>
+    </div>
+    <div class="mine-stats">
+      <div class="mine-stat" id="statFav"><b>0</b><span>我喜欢</span></div>
+      <div class="mine-stat" id="statRecent"><b>0</b><span>最近播放</span></div>
+      <div class="mine-stat"><b>—</b><span>下载目录</span></div>
+    </div>
+    <div class="sec-head"><h2>我的歌单</h2><span class="more"><span id="newPlaylistBtn" style="margin-right:14px">＋ 新建</span><span id="importPlaylistBtn">导入</span></span></div>
+    <div class="pl-list" id="playlistList"></div>
+    <div class="sec-head"><h2>我喜欢</h2><span class="more" id="favEmpty"></span></div>
+    <div class="songlist" id="favList"></div>
+    <div class="sec-head"><h2>最近播放</h2></div>
+    <div class="songlist" id="recentList"></div>
+  </div>
+</div>
+
+<div class="mini" id="mini">
+  <div class="cover" id="miniCover">♪</div>
+  <div class="meta">
+    <div class="name"><span class="txt" id="miniName">还没在放歌</span></div>
+    <div class="artist" id="miniArtist">点一首歌开始</div>
+  </div>
+  <button class="iconbtn" id="miniPlay" aria-label="播放"><svg viewBox="0 0 24 24"><path d="M8 5.5v13l11-6.5z"/></svg></button>
+  <button class="iconbtn" id="miniNext" aria-label="下一首"><svg viewBox="0 0 24 24"><path d="M5 5.5v13l10-6.5z"/><rect x="16.5" y="5.5" width="2.6" height="13" rx="1"/></svg></button>
+</div>
+
+<div class="nav">
+  <button class="on" data-nav="home"><svg viewBox="0 0 24 24"><path d="M4 11l8-7 8 7v8a1 1 0 0 1-1 1h-4v-6H9v6H5a1 1 0 0 1-1-1z"/></svg>首页</button>
+  <button data-nav="books"><svg viewBox="0 0 24 24"><path d="M4 5.5A2.5 2.5 0 0 1 6.5 3H20v15H6.5A2.5 2.5 0 0 0 4 20.5z"/><path d="M4 20.5A2.5 2.5 0 0 1 6.5 18H20v3H6.5A2.5 2.5 0 0 1 4 20.5z"/></svg>听书</button>
+  <button data-nav="mine"><svg viewBox="0 0 24 24"><circle cx="12" cy="8" r="4"/><path d="M4 20c1.6-3.6 4.5-5.4 8-5.4s6.4 1.8 8 5.4"/></svg>我的</button>
+</div>
+
+<!-- 搜索层 -->
+<div class="overlay" id="searchOverlay">
+  <div class="searchhead">
+    <button class="back" id="searchBack">‹</button>
+    <input id="searchInput" placeholder="搜歌名、歌手、专辑" autocomplete="off">
+    <button class="go" id="searchBtn">搜索</button>
+  </div>
+  <div class="statusline" id="searchStatus" style="margin-top:10px">输入关键词搜歌，点一下就开始放</div>
+  <div class="songlist" id="searchList"></div>
+</div>
+
+<!-- 全屏播放器 -->
+<div class="player" id="player">
+  <div class="player-bg" id="playerBg"></div>
+  <div class="player-in">
+    <div class="player-top">
+      <span class="close" id="playerClose" aria-label="收起"><svg viewBox="0 0 24 24"><path d="M6 9l6 6 6-6"/></svg></span>
+      <span class="dots">•••</span>
+      <button class="p-heart" id="favBtn" aria-label="喜欢">♡</button>
+    </div>
+    <div class="bigcover" id="bigCover">♪</div>
+    <div class="bigname" id="bigName">还没在放歌</div>
+    <div class="bigartist" id="bigArtist"></div>
+    <div class="lyrics" id="lyrics"><div class="lyrics-inner"><div class="ly">点一首歌，歌词会自己出来</div></div></div>
+    <div class="progress" id="progress"><i id="progressBar"></i><span class="pthumb" id="progressThumb"></span><span class="ptip" id="progressTip">0:00</span></div>
+    <div class="ptime"><span id="tCur">0:00</span><span id="tDur">0:00</span></div>
+    <div class="controls">
+      <button class="ctrl mode" id="modeBtn" aria-label="播放模式">顺序</button>
+      <button class="ctrl" id="prevBtn" aria-label="上一首"><svg viewBox="0 0 24 24"><path d="M19 5.5v13L9 12z"/><rect x="4.9" y="5.5" width="2.6" height="13" rx="1"/></svg></button>
+      <button class="playbig" id="playBig" aria-label="播放/暂停"><svg viewBox="0 0 24 24"><path d="M8 5.5v13l11-6.5z"/></svg></button>
+      <button class="ctrl" id="nextBtn" aria-label="下一首"><svg viewBox="0 0 24 24"><path d="M5 5.5v13l10-6.5z"/><rect x="16.5" y="5.5" width="2.6" height="13" rx="1"/></svg></button>
+      <button class="ctrl" id="queueBtn" aria-label="播放列表" style="font-size:12px">☰</button>
+    </div>
+    <div class="player-actions">
+      <button class="ghost" id="fxBtn">音调 · 倍速</button>
+      <button class="ghost" id="downloadBtn">下载这首歌</button>
+      <button class="ghost" id="openLoginBtn">登录账号</button>
+    </div>
+  </div>
+</div>
+
+<!-- 登录弹层 -->
+<div class="sheet" id="loginSheet">
+  <div class="sheet-card">
+    <div class="sheet-handle"></div>
+    <div class="sheet-title">扫码登录<button id="loginSheetClose">取消</button></div>
+    <div class="qr-wrap">
+      <div class="qr-brand"><span class="dot">易</span>网易云音乐</div>
+      <div class="qr-box">
+        <canvas id="qrCanvas" width="392" height="392"></canvas>
+        <div class="qr-mask" id="qrMask">正在获取二维码…</div>
+      </div>
+      <div class="qr-status" id="qrStatus">正在获取二维码…</div>
+      <button class="qr-refresh" id="qrRefresh">刷新二维码</button>
+    </div>
+    <p class="sheet-tip">打开网易云音乐 App，用「扫一扫」扫描上面的二维码，并在手机上确认登录。</p>
+  </div>
+</div>
+
+<!-- 播放队列弹层 -->
+<div class="sheet" id="queueSheet">
+  <div class="sheet-card">
+    <div class="sheet-handle"></div>
+    <div class="sheet-title"><span id="queueTitle">播放队列</span><button id="queueClose">关闭</button></div>
+    <div id="queueList"></div>
+  </div>
+</div>
+
+<!-- 播放设置：倍速 / 升降调 -->
+<div class="sheet" id="fxSheet">
+  <div class="sheet-card">
+    <div class="sheet-handle"></div>
+    <div class="sheet-title">播放设置<button id="fxClose">关闭</button></div>
+    <div class="fx-row">
+      <div class="fx-head"><b>倍速</b><span id="fxRateVal">1×</span></div>
+      <input class="fx-range" id="fxRate" type="range" min="0.5" max="2" step="0.05" value="1">
+      <div class="fx-chips" id="fxRateChips">
+        <button data-rate="0.75">0.75×</button><button data-rate="1">1.0×</button><button data-rate="1.25">1.25×</button><button data-rate="1.5">1.5×</button><button data-rate="2">2.0×</button>
+      </div>
+    </div>
+    <div class="fx-row">
+      <div class="fx-head"><b>升降调</b><span id="fxPitchVal">原调</span></div>
+      <input class="fx-range" id="fxPitch" type="range" min="-12" max="12" step="1" value="0">
+      <div class="fx-chips" id="fxPitchChips">
+        <button data-pitch="-12">-12</button><button data-pitch="-6">-6</button><button data-pitch="-3">-3</button><button data-pitch="0">原调</button><button data-pitch="3">+3</button><button data-pitch="6">+6</button><button data-pitch="12">+12</button>
+      </div>
+    </div>
+    <p class="sheet-tip">倍速保持不变调；升降调用 Web Audio 单独移调（±12 半音），不会把歌放快或放慢。若当前音源被跨域拦截，会自动保持原调并提示。</p>
+    <button class="pl-sheet-btn ghost2" id="fxReset">恢复 1.0× 原调</button>
+  </div>
+</div>
+
+<!-- 歌单详情层 -->
+<div class="overlay" id="plView">
+  <div class="searchhead">
+    <button class="back" id="plBack">‹</button>
+    <input id="plViewTitle" readonly>
+    <button class="go" id="plPlayAll">播放</button>
+    <button class="go" id="plDel" style="background:#9a98ab">删除</button>
+  </div>
+  <div class="statusline" id="plViewStatus" style="margin-top:10px"></div>
+  <div class="songlist" id="plViewList"></div>
+</div>
+
+<!-- 歌单弹层：新建 / 导入 / 加入歌单 -->
+<div class="sheet" id="plSheet">
+  <div class="sheet-card">
+    <div class="sheet-handle"></div>
+    <div class="sheet-title"><span id="plSheetTitle">新建歌单</span><button id="plSheetClose">取消</button></div>
+    <div id="plSheetBody"></div>
+  </div>
+</div>
+
+<div class="toast" id="toast"></div>
+
+<script src="qrcode.min.js"></script>
+<script>
+(() => {
+  const GD_API = 'https://music-api.gdstudio.xyz/api.php';
+  const VKEYS = 'https://api.vkeys.cn/v2/music/netease';
+  const METING = ['https://api.injahow.cn/meting/', 'https://api.qijieya.cn/meting/'];
+  const LOCAL_PROXY = 'http://127.0.0.1:8765/proxy?url=';
+  const CHARTS = [
+    { id: 3778678, name: '热歌榜', desc: '大家都在听' },
+    { id: 19723756, name: '飙升榜', desc: '实时上升' },
+    { id: 3779629, name: '新歌榜', desc: '新鲜出炉' },
+    { id: 2884035, name: '原创榜', desc: '原创力量' },
+  ];
+  const BOOK_DEFAULT = '有声书';
+  /* 离线听书目录：实时电台接口被跨域拦截时兜底（含每集简介，播放时按歌词样式滚动） */
+  const AUDIOBOOK_FALLBACK = [{"id":"1225816619","name":"捞尸人丨悬疑Top1丨揭秘捞尸行当千年禁忌！","author":"奇想剧场","count":2928,"pic":"","kw":"有声书","episodes":[{"id":"3439879031","name":"2927 东海-完结","duration":498,"desc":"人知鬼恐怖，鬼晓人心毒。白金大神纯洁滴小龙原著，民俗悬疑巅峰之作！带你踏入诡谲莫测的阴阳世界。捞尸人，不招魂，七月鬼门开，倒挂盂兰盆，生死禁忌显，幽冥，不见神。"},{"id":"3439867642","name":"2926 光顾着哭了","duration":494,"desc":"人知鬼恐怖，鬼晓人心毒。白金大神纯洁滴小龙原著，民俗悬疑巅峰之作！带你踏入诡谲莫测的阴阳世界。捞尸人，不招魂，七月鬼门开，倒挂盂兰盆，生死禁忌显，幽冥，不见神。"},{"id":"3439869666","name":"2925 开心!","duration":496,"desc":"人知鬼恐怖，鬼晓人心毒。白金大神纯洁滴小龙原著，民俗悬疑巅峰之作！带你踏入诡谲莫测的阴阳世界。捞尸人，不招魂，七月鬼门开，倒挂盂兰盆，生死禁忌显，幽冥，不见神。"},{"id":"3439884871","name":"2924 我们的宝宝，来了","duration":519,"desc":"人知鬼恐怖，鬼晓人心毒。白金大神纯洁滴小龙原著，民俗悬疑巅峰之作！带你踏入诡谲莫测的阴阳世界。捞尸人，不招魂，七月鬼门开，倒挂盂兰盆，生死禁忌显，幽冥，不见神。"},{"id":"3439867648","name":"2923 北爷爷去世","duration":492,"desc":"人知鬼恐怖，鬼晓人心毒。白金大神纯洁滴小龙原著，民俗悬疑巅峰之作！带你踏入诡谲莫测的阴阳世界。捞尸人，不招魂，七月鬼门开，倒挂盂兰盆，生死禁忌显，幽冥，不见神。"},{"id":"3439883865","name":"2922 感动也是一种开心","duration":518,"desc":"人知鬼恐怖，鬼晓人心毒。白金大神纯洁滴小龙原著，民俗悬疑巅峰之作！带你踏入诡谲莫测的阴阳世界。捞尸人，不招魂，七月鬼门开，倒挂盂兰盆，生死禁忌显，幽冥，不见神。"},{"id":"3439885844","name":"2921 那多不好意思……","duration":518,"desc":"人知鬼恐怖，鬼晓人心毒。白金大神纯洁滴小龙原著，民俗悬疑巅峰之作！带你踏入诡谲莫测的阴阳世界。捞尸人，不招魂，七月鬼门开，倒挂盂兰盆，生死禁忌显，幽冥，不见神。"},{"id":"3439885839","name":"2920 虞家下一代传承者！","duration":513,"desc":"人知鬼恐怖，鬼晓人心毒。白金大神纯洁滴小龙原著，民俗悬疑巅峰之作！带你踏入诡谲莫测的阴阳世界。捞尸人，不招魂，七月鬼门开，倒挂盂兰盆，生死禁忌显，幽冥，不见神。"},{"id":"3439869664","name":"2919 你爹不在了","duration":509,"desc":"人知鬼恐怖，鬼晓人心毒。白金大神纯洁滴小龙原著，民俗悬疑巅峰之作！带你踏入诡谲莫测的阴阳世界。捞尸人，不招魂，七月鬼门开，倒挂盂兰盆，生死禁忌显，幽冥，不见神。"},{"id":"3439869665","name":"2918 笨笨出逃","duration":495,"desc":"人知鬼恐怖，鬼晓人心毒。白金大神纯洁滴小龙原著，民俗悬疑巅峰之作！带你踏入诡谲莫测的阴阳世界。捞尸人，不招魂，七月鬼门开，倒挂盂兰盆，生死禁忌显，幽冥，不见神。"},{"id":"3439876248","name":"2917 本体飞升","duration":496,"desc":"人知鬼恐怖，鬼晓人心毒。白金大神纯洁滴小龙原著，民俗悬疑巅峰之作！带你踏入诡谲莫测的阴阳世界。捞尸人，不招魂，七月鬼门开，倒挂盂兰盆，生死禁忌显，幽冥，不见神。"},{"id":"3439871598","name":"2916 成亲","duration":539,"desc":"人知鬼恐怖，鬼晓人心毒。白金大神纯洁滴小龙原著，民俗悬疑巅峰之作！带你踏入诡谲莫测的阴阳世界。捞尸人，不招魂，七月鬼门开，倒挂盂兰盆，生死禁忌显，幽冥，不见神。"},{"id":"3439871585","name":"2915 你敢……","duration":506,"desc":"人知鬼恐怖，鬼晓人心毒。白金大神纯洁滴小龙原著，民俗悬疑巅峰之作！带你踏入诡谲莫测的阴阳世界。捞尸人，不招魂，七月鬼门开，倒挂盂兰盆，生死禁忌显，幽冥，不见神。"},{"id":"3439881927","name":"2914 占卜","duration":498,"desc":"人知鬼恐怖，鬼晓人心毒。白金大神纯洁滴小龙原著，民俗悬疑巅峰之作！带你踏入诡谲莫测的阴阳世界。捞尸人，不招魂，七月鬼门开，倒挂盂兰盆，生死禁忌显，幽冥，不见神。"},{"id":"3439867639","name":"2913 一代骡解脱一代骡","duration":515,"desc":"人知鬼恐怖，鬼晓人心毒。白金大神纯洁滴小龙原著，民俗悬疑巅峰之作！带你踏入诡谲莫测的阴阳世界。捞尸人，不招魂，七月鬼门开，倒挂盂兰盆，生死禁忌显，幽冥，不见神。"},{"id":"3439885838","name":"2912 新婚地不在南通","duration":505,"desc":"人知鬼恐怖，鬼晓人心毒。白金大神纯洁滴小龙原著，民俗悬疑巅峰之作！带你踏入诡谲莫测的阴阳世界。捞尸人，不招魂，七月鬼门开，倒挂盂兰盆，生死禁忌显，幽冥，不见神。"},{"id":"3439884870","name":"2911 都长大了","duration":506,"desc":"人知鬼恐怖，鬼晓人心毒。白金大神纯洁滴小龙原著，民俗悬疑巅峰之作！带你踏入诡谲莫测的阴阳世界。捞尸人，不招魂，七月鬼门开，倒挂盂兰盆，生死禁忌显，幽冥，不见神。"},{"id":"3439879966","name":"2910 你在哪里，家就在哪里","duration":500,"desc":"人知鬼恐怖，鬼晓人心毒。白金大神纯洁滴小龙原著，民俗悬疑巅峰之作！带你踏入诡谲莫测的阴阳世界。捞尸人，不招魂，七月鬼门开，倒挂盂兰盆，生死禁忌显，幽冥，不见神。"},{"id":"3439867641","name":"2909 水球","duration":517,"desc":"人知鬼恐怖，鬼晓人心毒。白金大神纯洁滴小龙原著，民俗悬疑巅峰之作！带你踏入诡谲莫测的阴阳世界。捞尸人，不招魂，七月鬼门开，倒挂盂兰盆，生死禁忌显，幽冥，不见神。"},{"id":"3439879030","name":"2908 认祖归宗","duration":505,"desc":"人知鬼恐怖，鬼晓人心毒。白金大神纯洁滴小龙原著，民俗悬疑巅峰之作！带你踏入诡谲莫测的阴阳世界。捞尸人，不招魂，七月鬼门开，倒挂盂兰盆，生死禁忌显，幽冥，不见神。"},{"id":"3439869663","name":"2907 喜欢孩子好啊","duration":464,"desc":"人知鬼恐怖，鬼晓人心毒。白金大神纯洁滴小龙原著，民俗悬疑巅峰之作！带你踏入诡谲莫测的阴阳世界。捞尸人，不招魂，七月鬼门开，倒挂盂兰盆，生死禁忌显，幽冥，不见神。"},{"id":"3439871586","name":"2906 安抚大帝","duration":466,"desc":"人知鬼恐怖，鬼晓人心毒。白金大神纯洁滴小龙原著，民俗悬疑巅峰之作！带你踏入诡谲莫测的阴阳世界。捞尸人，不招魂，七月鬼门开，倒挂盂兰盆，生死禁忌显，幽冥，不见神。"}]},{"id":"349951741","name":"盗墓笔记","author":"云音乐有声书","count":339,"pic":"","kw":"有声书","episodes":[{"id":"487564492","name":"盗墓笔记之大结局（下）第32集","duration":1380,"desc":"作者：南派三叔 演播：周建龙 简介：吴邪戴上了三叔的人皮面具，以三叔的身份整顿了三叔在长沙的产业，三叔手下盘口的马仔无不归顺。在广西巴乃的村寨中，吴邪假扮的三叔再遇裘德考的队伍，并见到了一个肩膀融化垮塌的鬼影。他们发现，这个鬼影就是三十年前张家古楼考古队的队员，名叫张起灵！在鬼影的推动下，他们终于深入这苍茫诡异群山中的巨大秘密……"},{"id":"487562878","name":"盗墓笔记之大结局（下）第31集","duration":1380,"desc":"作者：南派三叔 演播：周建龙 简介：吴邪戴上了三叔的人皮面具，以三叔的身份整顿了三叔在长沙的产业，三叔手下盘口的马仔无不归顺。在广西巴乃的村寨中，吴邪假扮的三叔再遇裘德考的队伍，并见到了一个肩膀融化垮塌的鬼影。他们发现，这个鬼影就是三十年前张家古楼考古队的队员，名叫张起灵！在鬼影的推动下，他们终于深入这苍茫诡异群山中的巨大秘密……"},{"id":"487563723","name":"盗墓笔记之大结局（下）第30集","duration":1380,"desc":"作者：南派三叔 演播：周建龙 简介：吴邪戴上了三叔的人皮面具，以三叔的身份整顿了三叔在长沙的产业，三叔手下盘口的马仔无不归顺。在广西巴乃的村寨中，吴邪假扮的三叔再遇裘德考的队伍，并见到了一个肩膀融化垮塌的鬼影。他们发现，这个鬼影就是三十年前张家古楼考古队的队员，名叫张起灵！在鬼影的推动下，他们终于深入这苍茫诡异群山中的巨大秘密……"},{"id":"487563704","name":"盗墓笔记之大结局（下）第29集","duration":1380,"desc":"作者：南派三叔 演播：周建龙 简介：吴邪戴上了三叔的人皮面具，以三叔的身份整顿了三叔在长沙的产业，三叔手下盘口的马仔无不归顺。在广西巴乃的村寨中，吴邪假扮的三叔再遇裘德考的队伍，并见到了一个肩膀融化垮塌的鬼影。他们发现，这个鬼影就是三十年前张家古楼考古队的队员，名叫张起灵！在鬼影的推动下，他们终于深入这苍茫诡异群山中的巨大秘密……"},{"id":"487563680","name":"盗墓笔记之大结局（下）第28集","duration":1380,"desc":"作者：南派三叔 演播：周建龙 简介：吴邪戴上了三叔的人皮面具，以三叔的身份整顿了三叔在长沙的产业，三叔手下盘口的马仔无不归顺。在广西巴乃的村寨中，吴邪假扮的三叔再遇裘德考的队伍，并见到了一个肩膀融化垮塌的鬼影。他们发现，这个鬼影就是三十年前张家古楼考古队的队员，名叫张起灵！在鬼影的推动下，他们终于深入这苍茫诡异群山中的巨大秘密……"},{"id":"487563664","name":"盗墓笔记之大结局（下）第27集","duration":1380,"desc":"作者：南派三叔 演播：周建龙 简介：吴邪戴上了三叔的人皮面具，以三叔的身份整顿了三叔在长沙的产业，三叔手下盘口的马仔无不归顺。在广西巴乃的村寨中，吴邪假扮的三叔再遇裘德考的队伍，并见到了一个肩膀融化垮塌的鬼影。他们发现，这个鬼影就是三十年前张家古楼考古队的队员，名叫张起灵！在鬼影的推动下，他们终于深入这苍茫诡异群山中的巨大秘密……"},{"id":"487563643","name":"盗墓笔记之大结局（下）第26集","duration":1380,"desc":"作者：南派三叔 演播：周建龙 简介：吴邪戴上了三叔的人皮面具，以三叔的身份整顿了三叔在长沙的产业，三叔手下盘口的马仔无不归顺。在广西巴乃的村寨中，吴邪假扮的三叔再遇裘德考的队伍，并见到了一个肩膀融化垮塌的鬼影。他们发现，这个鬼影就是三十年前张家古楼考古队的队员，名叫张起灵！在鬼影的推动下，他们终于深入这苍茫诡异群山中的巨大秘密……"},{"id":"487564354","name":"盗墓笔记之大结局（下）第25集","duration":1380,"desc":"作者：南派三叔 演播：周建龙 简介：吴邪戴上了三叔的人皮面具，以三叔的身份整顿了三叔在长沙的产业，三叔手下盘口的马仔无不归顺。在广西巴乃的村寨中，吴邪假扮的三叔再遇裘德考的队伍，并见到了一个肩膀融化垮塌的鬼影。他们发现，这个鬼影就是三十年前张家古楼考古队的队员，名叫张起灵！在鬼影的推动下，他们终于深入这苍茫诡异群山中的巨大秘密……"},{"id":"487562724","name":"盗墓笔记之大结局（下）第24集","duration":1380,"desc":"作者：南派三叔 演播：周建龙 简介：吴邪戴上了三叔的人皮面具，以三叔的身份整顿了三叔在长沙的产业，三叔手下盘口的马仔无不归顺。在广西巴乃的村寨中，吴邪假扮的三叔再遇裘德考的队伍，并见到了一个肩膀融化垮塌的鬼影。他们发现，这个鬼影就是三十年前张家古楼考古队的队员，名叫张起灵！在鬼影的推动下，他们终于深入这苍茫诡异群山中的巨大秘密……"},{"id":"487564317","name":"盗墓笔记之大结局（下）第23集","duration":1380,"desc":"作者：南派三叔 演播：周建龙 简介：吴邪戴上了三叔的人皮面具，以三叔的身份整顿了三叔在长沙的产业，三叔手下盘口的马仔无不归顺。在广西巴乃的村寨中，吴邪假扮的三叔再遇裘德考的队伍，并见到了一个肩膀融化垮塌的鬼影。他们发现，这个鬼影就是三十年前张家古楼考古队的队员，名叫张起灵！在鬼影的推动下，他们终于深入这苍茫诡异群山中的巨大秘密……"},{"id":"487563564","name":"盗墓笔记之大结局（下）第22集","duration":1380,"desc":"作者：南派三叔 演播：周建龙 简介：吴邪戴上了三叔的人皮面具，以三叔的身份整顿了三叔在长沙的产业，三叔手下盘口的马仔无不归顺。在广西巴乃的村寨中，吴邪假扮的三叔再遇裘德考的队伍，并见到了一个肩膀融化垮塌的鬼影。他们发现，这个鬼影就是三十年前张家古楼考古队的队员，名叫张起灵！在鬼影的推动下，他们终于深入这苍茫诡异群山中的巨大秘密……"},{"id":"487563550","name":"盗墓笔记之大结局（下）第21集","duration":1380,"desc":"作者：南派三叔 演播：周建龙 简介：吴邪戴上了三叔的人皮面具，以三叔的身份整顿了三叔在长沙的产业，三叔手下盘口的马仔无不归顺。在广西巴乃的村寨中，吴邪假扮的三叔再遇裘德考的队伍，并见到了一个肩膀融化垮塌的鬼影。他们发现，这个鬼影就是三十年前张家古楼考古队的队员，名叫张起灵！在鬼影的推动下，他们终于深入这苍茫诡异群山中的巨大秘密……"},{"id":"487563944","name":"盗墓笔记之大结局（下）第20集","duration":1380,"desc":"作者：南派三叔 演播：周建龙 简介：吴邪戴上了三叔的人皮面具，以三叔的身份整顿了三叔在长沙的产业，三叔手下盘口的马仔无不归顺。在广西巴乃的村寨中，吴邪假扮的三叔再遇裘德考的队伍，并见到了一个肩膀融化垮塌的鬼影。他们发现，这个鬼影就是三十年前张家古楼考古队的队员，名叫张起灵！在鬼影的推动下，他们终于深入这苍茫诡异群山中的巨大秘密……"},{"id":"487563926","name":"盗墓笔记之大结局（下）第19集","duration":1380,"desc":"作者：南派三叔 演播：周建龙 简介：吴邪戴上了三叔的人皮面具，以三叔的身份整顿了三叔在长沙的产业，三叔手下盘口的马仔无不归顺。在广西巴乃的村寨中，吴邪假扮的三叔再遇裘德考的队伍，并见到了一个肩膀融化垮塌的鬼影。他们发现，这个鬼影就是三十年前张家古楼考古队的队员，名叫张起灵！在鬼影的推动下，他们终于深入这苍茫诡异群山中的巨大秘密……"},{"id":"487564663","name":"盗墓笔记之大结局（下）第18集","duration":1380,"desc":"作者：南派三叔 演播：周建龙 简介：吴邪戴上了三叔的人皮面具，以三叔的身份整顿了三叔在长沙的产业，三叔手下盘口的马仔无不归顺。在广西巴乃的村寨中，吴邪假扮的三叔再遇裘德考的队伍，并见到了一个肩膀融化垮塌的鬼影。他们发现，这个鬼影就是三十年前张家古楼考古队的队员，名叫张起灵！在鬼影的推动下，他们终于深入这苍茫诡异群山中的巨大秘密……"},{"id":"487564640","name":"盗墓笔记之大结局（下）第17集","duration":1380,"desc":"作者：南派三叔 演播：周建龙 简介：吴邪戴上了三叔的人皮面具，以三叔的身份整顿了三叔在长沙的产业，三叔手下盘口的马仔无不归顺。在广西巴乃的村寨中，吴邪假扮的三叔再遇裘德考的队伍，并见到了一个肩膀融化垮塌的鬼影。他们发现，这个鬼影就是三十年前张家古楼考古队的队员，名叫张起灵！在鬼影的推动下，他们终于深入这苍茫诡异群山中的巨大秘密……"},{"id":"487565017","name":"盗墓笔记之大结局（下）第16集","duration":1380,"desc":"作者：南派三叔 演播：周建龙 简介：吴邪戴上了三叔的人皮面具，以三叔的身份整顿了三叔在长沙的产业，三叔手下盘口的马仔无不归顺。在广西巴乃的村寨中，吴邪假扮的三叔再遇裘德考的队伍，并见到了一个肩膀融化垮塌的鬼影。他们发现，这个鬼影就是三十年前张家古楼考古队的队员，名叫张起灵！在鬼影的推动下，他们终于深入这苍茫诡异群山中的巨大秘密……"},{"id":"487563862","name":"盗墓笔记之大结局（下）第15集","duration":1380,"desc":"作者：南派三叔 演播：周建龙 简介：吴邪戴上了三叔的人皮面具，以三叔的身份整顿了三叔在长沙的产业，三叔手下盘口的马仔无不归顺。在广西巴乃的村寨中，吴邪假扮的三叔再遇裘德考的队伍，并见到了一个肩膀融化垮塌的鬼影。他们发现，这个鬼影就是三十年前张家古楼考古队的队员，名叫张起灵！在鬼影的推动下，他们终于深入这苍茫诡异群山中的巨大秘密……"},{"id":"487564579","name":"盗墓笔记之大结局（下）第14集","duration":1380,"desc":"作者：南派三叔 演播：周建龙 简介：吴邪戴上了三叔的人皮面具，以三叔的身份整顿了三叔在长沙的产业，三叔手下盘口的马仔无不归顺。在广西巴乃的村寨中，吴邪假扮的三叔再遇裘德考的队伍，并见到了一个肩膀融化垮塌的鬼影。他们发现，这个鬼影就是三十年前张家古楼考古队的队员，名叫张起灵！在鬼影的推动下，他们终于深入这苍茫诡异群山中的巨大秘密……"},{"id":"487563821","name":"盗墓笔记之大结局（下）第13集","duration":1380,"desc":"作者：南派三叔 演播：周建龙 简介：吴邪戴上了三叔的人皮面具，以三叔的身份整顿了三叔在长沙的产业，三叔手下盘口的马仔无不归顺。在广西巴乃的村寨中，吴邪假扮的三叔再遇裘德考的队伍，并见到了一个肩膀融化垮塌的鬼影。他们发现，这个鬼影就是三十年前张家古楼考古队的队员，名叫张起灵！在鬼影的推动下，他们终于深入这苍茫诡异群山中的巨大秘密……"},{"id":"487564546","name":"盗墓笔记之大结局（下）第12集","duration":1380,"desc":"作者：南派三叔 演播：周建龙 简介：吴邪戴上了三叔的人皮面具，以三叔的身份整顿了三叔在长沙的产业，三叔手下盘口的马仔无不归顺。在广西巴乃的村寨中，吴邪假扮的三叔再遇裘德考的队伍，并见到了一个肩膀融化垮塌的鬼影。他们发现，这个鬼影就是三十年前张家古楼考古队的队员，名叫张起灵！在鬼影的推动下，他们终于深入这苍茫诡异群山中的巨大秘密……"},{"id":"487562925","name":"盗墓笔记之大结局（下）第11集","duration":1380,"desc":"作者：南派三叔 演播：周建龙 简介：吴邪戴上了三叔的人皮面具，以三叔的身份整顿了三叔在长沙的产业，三叔手下盘口的马仔无不归顺。在广西巴乃的村寨中，吴邪假扮的三叔再遇裘德考的队伍，并见到了一个肩膀融化垮塌的鬼影。他们发现，这个鬼影就是三十年前张家古楼考古队的队员，名叫张起灵！在鬼影的推动下，他们终于深入这苍茫诡异群山中的巨大秘密……"}]},{"id":"1213148703","name":"玫瑰叔品《三体》","author":"边江文化","count":52,"pic":"","kw":"三体","episodes":[{"id":"2634282220","name":"玫瑰叔品《三体》52：网飞请2DB拍《三体》美剧，我不淡定了（下）","duration":574,"desc":"每个人的书架上都该有套《三体》！关于宇宙最狂野的想象！就是它！征服世界的中国科幻神作！包揽九项世界顶级科幻大奖！出版16个语种，横扫30国读者！奥巴马、雷军、马化腾、周鸿袆、潘石屹、扎克伯格……强推！刘慈欣获得2018年度克拉克想象力贡献社会奖！刘慈欣是中国科幻小说的最主要代表作家，亚洲首位世界科幻大奖“雨果奖”得主，被誉为中国科幻的领军人物。"},{"id":"2634273866","name":"玫瑰叔品《三体》51：网飞请2DB拍《三体》美剧，我不淡定了（上）","duration":565,"desc":"每个人的书架上都该有套《三体》！关于宇宙最狂野的想象！就是它！征服世界的中国科幻神作！包揽九项世界顶级科幻大奖！出版16个语种，横扫30国读者！奥巴马、雷军、马化腾、周鸿袆、潘石屹、扎克伯格……强推！刘慈欣获得2018年度克拉克想象力贡献社会奖！刘慈欣是中国科幻小说的最主要代表作家，亚洲首位世界科幻大奖“雨果奖”得主，被誉为中国科幻的领军人物。"},{"id":"2634279442","name":"玫瑰叔品《三体》50：颠覆性解读三体3死神永生大结局（下）","duration":1068,"desc":"每个人的书架上都该有套《三体》！关于宇宙最狂野的想象！就是它！征服世界的中国科幻神作！包揽九项世界顶级科幻大奖！出版16个语种，横扫30国读者！奥巴马、雷军、马化腾、周鸿袆、潘石屹、扎克伯格……强推！刘慈欣获得2018年度克拉克想象力贡献社会奖！刘慈欣是中国科幻小说的最主要代表作家，亚洲首位世界科幻大奖“雨果奖”得主，被誉为中国科幻的领军人物。"},{"id":"2634270064","name":"玫瑰叔品《三体》49：颠覆性解读三体3死神永生大结局（上）","duration":1062,"desc":"每个人的书架上都该有套《三体》！关于宇宙最狂野的想象！就是它！征服世界的中国科幻神作！包揽九项世界顶级科幻大奖！出版16个语种，横扫30国读者！奥巴马、雷军、马化腾、周鸿袆、潘石屹、扎克伯格……强推！刘慈欣获得2018年度克拉克想象力贡献社会奖！刘慈欣是中国科幻小说的最主要代表作家，亚洲首位世界科幻大奖“雨果奖”得主，被誉为中国科幻的领军人物。"},{"id":"2634280316","name":"玫瑰叔品《三体》48：三体最终极宇宙真相（下）","duration":705,"desc":"每个人的书架上都该有套《三体》！关于宇宙最狂野的想象！就是它！征服世界的中国科幻神作！包揽九项世界顶级科幻大奖！出版16个语种，横扫30国读者！奥巴马、雷军、马化腾、周鸿袆、潘石屹、扎克伯格……强推！刘慈欣获得2018年度克拉克想象力贡献社会奖！刘慈欣是中国科幻小说的最主要代表作家，亚洲首位世界科幻大奖“雨果奖”得主，被誉为中国科幻的领军人物。"},{"id":"2634274841","name":"玫瑰叔品《三体》47：三体最终极宇宙真相（上）","duration":696,"desc":"每个人的书架上都该有套《三体》！关于宇宙最狂野的想象！就是它！征服世界的中国科幻神作！包揽九项世界顶级科幻大奖！出版16个语种，横扫30国读者！奥巴马、雷军、马化腾、周鸿袆、潘石屹、扎克伯格……强推！刘慈欣获得2018年度克拉克想象力贡献社会奖！刘慈欣是中国科幻小说的最主要代表作家，亚洲首位世界科幻大奖“雨果奖”得主，被誉为中国科幻的领军人物。"},{"id":"2634276681","name":"玫瑰叔品《三体》46：到底什么是降维打击？（下）","duration":1002,"desc":"每个人的书架上都该有套《三体》！关于宇宙最狂野的想象！就是它！征服世界的中国科幻神作！包揽九项世界顶级科幻大奖！出版16个语种，横扫30国读者！奥巴马、雷军、马化腾、周鸿袆、潘石屹、扎克伯格……强推！刘慈欣获得2018年度克拉克想象力贡献社会奖！刘慈欣是中国科幻小说的最主要代表作家，亚洲首位世界科幻大奖“雨果奖”得主，被誉为中国科幻的领军人物。"},{"id":"2634280317","name":"玫瑰叔品《三体》45：到底什么是降维打击？（上）","duration":943,"desc":"每个人的书架上都该有套《三体》！关于宇宙最狂野的想象！就是它！征服世界的中国科幻神作！包揽九项世界顶级科幻大奖！出版16个语种，横扫30国读者！奥巴马、雷军、马化腾、周鸿袆、潘石屹、扎克伯格……强推！刘慈欣获得2018年度克拉克想象力贡献社会奖！刘慈欣是中国科幻小说的最主要代表作家，亚洲首位世界科幻大奖“雨果奖”得主，被誉为中国科幻的领军人物。"},{"id":"2634274842","name":"玫瑰叔品《三体》44：程心最大的黑点 光速飞船之殇（下）","duration":760,"desc":"每个人的书架上都该有套《三体》！关于宇宙最狂野的想象！就是它！征服世界的中国科幻神作！包揽九项世界顶级科幻大奖！出版16个语种，横扫30国读者！奥巴马、雷军、马化腾、周鸿袆、潘石屹、扎克伯格……强推！刘慈欣获得2018年度克拉克想象力贡献社会奖！刘慈欣是中国科幻小说的最主要代表作家，亚洲首位世界科幻大奖“雨果奖”得主，被誉为中国科幻的领军人物。"},{"id":"2634281269","name":"玫瑰叔品《三体》43：程心最大的黑点 光速飞船之殇（上）","duration":769,"desc":"每个人的书架上都该有套《三体》！关于宇宙最狂野的想象！就是它！征服世界的中国科幻神作！包揽九项世界顶级科幻大奖！出版16个语种，横扫30国读者！奥巴马、雷军、马化腾、周鸿袆、潘石屹、扎克伯格……强推！刘慈欣获得2018年度克拉克想象力贡献社会奖！刘慈欣是中国科幻小说的最主要代表作家，亚洲首位世界科幻大奖“雨果奖”得主，被誉为中国科幻的领军人物。"},{"id":"2634273864","name":"玫瑰叔品《三体》42：人类自救的三条出路（下）","duration":757,"desc":"每个人的书架上都该有套《三体》！关于宇宙最狂野的想象！就是它！征服世界的中国科幻神作！包揽九项世界顶级科幻大奖！出版16个语种，横扫30国读者！奥巴马、雷军、马化腾、周鸿袆、潘石屹、扎克伯格……强推！刘慈欣获得2018年度克拉克想象力贡献社会奖！刘慈欣是中国科幻小说的最主要代表作家，亚洲首位世界科幻大奖“雨果奖”得主，被誉为中国科幻的领军人物。"},{"id":"2634277530","name":"玫瑰叔品《三体》41：人类自救的三条出路（上）","duration":739,"desc":"每个人的书架上都该有套《三体》！关于宇宙最狂野的想象！就是它！征服世界的中国科幻神作！包揽九项世界顶级科幻大奖！出版16个语种，横扫30国读者！奥巴马、雷军、马化腾、周鸿袆、潘石屹、扎克伯格……强推！刘慈欣获得2018年度克拉克想象力贡献社会奖！刘慈欣是中国科幻小说的最主要代表作家，亚洲首位世界科幻大奖“雨果奖”得主，被誉为中国科幻的领军人物。"},{"id":"2634276680","name":"玫瑰叔品《三体》40：云天明的三个童话（下）","duration":834,"desc":"每个人的书架上都该有套《三体》！关于宇宙最狂野的想象！就是它！征服世界的中国科幻神作！包揽九项世界顶级科幻大奖！出版16个语种，横扫30国读者！奥巴马、雷军、马化腾、周鸿袆、潘石屹、扎克伯格……强推！刘慈欣获得2018年度克拉克想象力贡献社会奖！刘慈欣是中国科幻小说的最主要代表作家，亚洲首位世界科幻大奖“雨果奖”得主，被誉为中国科幻的领军人物。"},{"id":"2634279441","name":"玫瑰叔品《三体》39：云天明的三个童话（上）","duration":852,"desc":"每个人的书架上都该有套《三体》！关于宇宙最狂野的想象！就是它！征服世界的中国科幻神作！包揽九项世界顶级科幻大奖！出版16个语种，横扫30国读者！奥巴马、雷军、马化腾、周鸿袆、潘石屹、扎克伯格……强推！刘慈欣获得2018年度克拉克想象力贡献社会奖！刘慈欣是中国科幻小说的最主要代表作家，亚洲首位世界科幻大奖“雨果奖”得主，被誉为中国科幻的领军人物。"},{"id":"2634277528","name":"玫瑰叔品《三体》38：褚岩 正面打败三体人的男人（下）","duration":761,"desc":"每个人的书架上都该有套《三体》！关于宇宙最狂野的想象！就是它！征服世界的中国科幻神作！包揽九项世界顶级科幻大奖！出版16个语种，横扫30国读者！奥巴马、雷军、马化腾、周鸿袆、潘石屹、扎克伯格……强推！刘慈欣获得2018年度克拉克想象力贡献社会奖！刘慈欣是中国科幻小说的最主要代表作家，亚洲首位世界科幻大奖“雨果奖”得主，被誉为中国科幻的领军人物。"},{"id":"2634270063","name":"玫瑰叔品《三体》37：褚岩 正面打败三体人的男人（上）","duration":787,"desc":"每个人的书架上都该有套《三体》！关于宇宙最狂野的想象！就是它！征服世界的中国科幻神作！包揽九项世界顶级科幻大奖！出版16个语种，横扫30国读者！奥巴马、雷军、马化腾、周鸿袆、潘石屹、扎克伯格……强推！刘慈欣获得2018年度克拉克想象力贡献社会奖！刘慈欣是中国科幻小说的最主要代表作家，亚洲首位世界科幻大奖“雨果奖”得主，被誉为中国科幻的领军人物。"},{"id":"2634282219","name":"玫瑰叔品《三体》36：三体人入侵 投降还是反抗？（下）","duration":591,"desc":"每个人的书架上都该有套《三体》！关于宇宙最狂野的想象！就是它！征服世界的中国科幻神作！包揽九项世界顶级科幻大奖！出版16个语种，横扫30国读者！奥巴马、雷军、马化腾、周鸿袆、潘石屹、扎克伯格……强推！刘慈欣获得2018年度克拉克想象力贡献社会奖！刘慈欣是中国科幻小说的最主要代表作家，亚洲首位世界科幻大奖“雨果奖”得主，被誉为中国科幻的领军人物。"},{"id":"2634274845","name":"玫瑰叔品《三体》35：三体人入侵 投降还是反抗？（上）","duration":656,"desc":"每个人的书架上都该有套《三体》！关于宇宙最狂野的想象！就是它！征服世界的中国科幻神作！包揽九项世界顶级科幻大奖！出版16个语种，横扫30国读者！奥巴马、雷军、马化腾、周鸿袆、潘石屹、扎克伯格……强推！刘慈欣获得2018年度克拉克想象力贡献社会奖！刘慈欣是中国科幻小说的最主要代表作家，亚洲首位世界科幻大奖“雨果奖”得主，被誉为中国科幻的领军人物。"},{"id":"2634270061","name":"玫瑰叔品《三体》34：程心凭什么能当执剑人？（下）","duration":728,"desc":"每个人的书架上都该有套《三体》！关于宇宙最狂野的想象！就是它！征服世界的中国科幻神作！包揽九项世界顶级科幻大奖！出版16个语种，横扫30国读者！奥巴马、雷军、马化腾、周鸿袆、潘石屹、扎克伯格……强推！刘慈欣获得2018年度克拉克想象力贡献社会奖！刘慈欣是中国科幻小说的最主要代表作家，亚洲首位世界科幻大奖“雨果奖”得主，被誉为中国科幻的领军人物。"},{"id":"2634280315","name":"玫瑰叔品《三体》33：程心凭什么能当执剑人？（上）","duration":782,"desc":"每个人的书架上都该有套《三体》！关于宇宙最狂野的想象！就是它！征服世界的中国科幻神作！包揽九项世界顶级科幻大奖！出版16个语种，横扫30国读者！奥巴马、雷军、马化腾、周鸿袆、潘石屹、扎克伯格……强推！刘慈欣获得2018年度克拉克想象力贡献社会奖！刘慈欣是中国科幻小说的最主要代表作家，亚洲首位世界科幻大奖“雨果奖”得主，被誉为中国科幻的领军人物。"},{"id":"2634272905","name":"玫瑰叔品《三体》32：程心与云天明（下）","duration":750,"desc":"每个人的书架上都该有套《三体》！关于宇宙最狂野的想象！就是它！征服世界的中国科幻神作！包揽九项世界顶级科幻大奖！出版16个语种，横扫30国读者！奥巴马、雷军、马化腾、周鸿袆、潘石屹、扎克伯格……强推！刘慈欣获得2018年度克拉克想象力贡献社会奖！刘慈欣是中国科幻小说的最主要代表作家，亚洲首位世界科幻大奖“雨果奖”得主，被誉为中国科幻的领军人物。"},{"id":"2634270060","name":"玫瑰叔品《三体》31：程心和云天明（上）","duration":741,"desc":"每个人的书架上都该有套《三体》！关于宇宙最狂野的想象！就是它！征服世界的中国科幻神作！包揽九项世界顶级科幻大奖！出版16个语种，横扫30国读者！奥巴马、雷军、马化腾、周鸿袆、潘石屹、扎克伯格……强推！刘慈欣获得2018年度克拉克想象力贡献社会奖！刘慈欣是中国科幻小说的最主要代表作家，亚洲首位世界科幻大奖“雨果奖”得主，被誉为中国科幻的领军人物。"}]},{"id":"970732385","name":"【儿童故事】成长|寓言|睡前故事","author":"寻薇本薇","count":5514,"pic":"","kw":"儿童故事","episodes":[{"id":"3337136500","name":"小故事 聪明的小猪","duration":153,"desc":"适合大朋友小朋友的听的小故事快来收藏订阅哦持续更新中"},{"id":"3335775242","name":"小故事 坏心眼的蛇","duration":212,"desc":"适合大朋友小朋友的听的小故事快来收藏订阅哦持续更新中"},{"id":"3333976827","name":"小故事 笨蛋老虎","duration":163,"desc":"适合大朋友小朋友的听的小故事快来收藏订阅哦持续更新中"},{"id":"3333924716","name":"小故事 狐狸和鸭子","duration":153,"desc":"适合大朋友小朋友的听的小故事快来收藏订阅哦持续更新中"},{"id":"3333697835","name":"小故事 智斗笑面虎","duration":141,"desc":"适合大朋友小朋友的听的小故事快来收藏订阅哦持续更新中"},{"id":"3333410390","name":"小故事 猎人与狼","duration":182,"desc":"适合大朋友小朋友的听的小故事快来收藏订阅哦持续更新中"},{"id":"3333000083","name":"小故事 老黄狗和大灰狼","duration":185,"desc":"适合大朋友小朋友的听的小故事快来收藏订阅哦持续更新中"},{"id":"3332762254","name":"小故事 聪明的驴","duration":152,"desc":"适合大朋友小朋友的听的小故事快来收藏订阅哦持续更新中"},{"id":"3332326345","name":"小故事 小猪智斗大狮子","duration":210,"desc":"适合大朋友小朋友的听的小故事快来收藏订阅哦持续更新中"},{"id":"3331913643","name":"小故事 刺猬智斗老虎","duration":184,"desc":"适合大朋友小朋友的听的小故事快来收藏订阅哦持续更新中"},{"id":"3331549700","name":"小故事 小兔丛林遇险记","duration":148,"desc":"适合大朋友小朋友的听的小故事快来收藏订阅哦持续更新中"},{"id":"3331288630","name":"小故事 小鸡智斗狐狸","duration":144,"desc":"适合大朋友小朋友的听的小故事快来收藏订阅哦持续更新中"},{"id":"3330474134","name":"小故事 森林之王","duration":164,"desc":"适合大朋友小朋友的听的小故事快来收藏订阅哦持续更新中"},{"id":"3330458655","name":"小故事 乐乐和璐璐","duration":203,"desc":"适合大朋友小朋友的听的小故事快来收藏订阅哦持续更新中"},{"id":"3330010842","name":"小故事 急中生智的公鸡","duration":168,"desc":"适合大朋友小朋友的听的小故事快来收藏订阅哦持续更新中"},{"id":"3329624531","name":"小故事 空中搏斗","duration":166,"desc":"适合大朋友小朋友的听的小故事快来收藏订阅哦持续更新中"},{"id":"3329161350","name":"小故事 神器的车灯","duration":188,"desc":"适合大朋友小朋友的听的小故事快来收藏订阅哦持续更新中"},{"id":"3329136727","name":"小故事 小狐狸的花地毯","duration":186,"desc":"适合大朋友小朋友的听的小故事快来收藏订阅哦持续更新中"},{"id":"3328587030","name":"小故事 摇摇摆摆的旅行队","duration":169,"desc":"适合大朋友小朋友的听的小故事快来收藏订阅哦持续更新中"},{"id":"3328589950","name":"小故事 最好的礼物","duration":141,"desc":"适合大朋友小朋友的听的小故事快来收藏订阅哦持续更新中"},{"id":"3327838785","name":"小故事 什锦银行","duration":164,"desc":"适合大朋友小朋友的听的小故事快来收藏订阅哦持续更新中"},{"id":"3327407658","name":"小故事 蝴蝶结","duration":146,"desc":"适合大朋友小朋友的听的小故事快来收藏订阅哦持续更新中"}]},{"id":"1222922822","name":"哪吒闹海|儿童睡前故事|中国神话冒险故事","author":"喵喵小仙故事屋","count":13,"pic":"","kw":"儿童故事","episodes":[{"id":"2691822135","name":"哪吒闹海 013 大闹龙宫（2）","duration":336,"desc":"亲爱的小朋友们，大家好呀！我是你们的喵喵小仙～最近《哪吒 2》特别火，好多小朋友都留言想听哪吒闹海的故事。我想了又想，电影你们都看过了嘛~于是决定把我小时候看过的动画片《哪吒闹海》讲给大家听。那时候看的我眼泪哗哗的呀！那让我们一起来听听，和电影里的情节有什么不一样吧！"},{"id":"2691831801","name":"哪吒闹海 012 大闹龙宫（1）","duration":384,"desc":"亲爱的小朋友们，大家好呀！我是你们的喵喵小仙～最近《哪吒 2》特别火，好多小朋友都留言想听哪吒闹海的故事。我想了又想，电影你们都看过了嘛~于是决定把我小时候看过的动画片《哪吒闹海》讲给大家听。那时候看的我眼泪哗哗的呀！那让我们一起来听听，和电影里的情节有什么不一样吧！"},{"id":"2691834467","name":"哪吒闹海 011 莲花化身","duration":408,"desc":"亲爱的小朋友们，大家好呀！我是你们的喵喵小仙～最近《哪吒 2》特别火，好多小朋友都留言想听哪吒闹海的故事。我想了又想，电影你们都看过了嘛~于是决定把我小时候看过的动画片《哪吒闹海》讲给大家听。那时候看的我眼泪哗哗的呀！那让我们一起来听听，和电影里的情节有什么不一样吧！"},{"id":"2691834468","name":"哪吒闹海 010 哪吒舍命护苍生","duration":404,"desc":"亲爱的小朋友们，大家好呀！我是你们的喵喵小仙～最近《哪吒 2》特别火，好多小朋友都留言想听哪吒闹海的故事。我想了又想，电影你们都看过了嘛~于是决定把我小时候看过的动画片《哪吒闹海》讲给大家听。那时候看的我眼泪哗哗的呀！那让我们一起来听听，和电影里的情节有什么不一样吧！"},{"id":"2691825926","name":"哪吒闹海 009 龙王水淹陈塘关","duration":414,"desc":"亲爱的小朋友们，大家好呀！我是你们的喵喵小仙～最近《哪吒 2》特别火，好多小朋友都留言想听哪吒闹海的故事。我想了又想，电影你们都看过了嘛~于是决定把我小时候看过的动画片《哪吒闹海》讲给大家听。那时候看的我眼泪哗哗的呀！那让我们一起来听听，和电影里的情节有什么不一样吧！"},{"id":"2691829789","name":"哪吒闹海 008. 勇斗龙王","duration":468,"desc":"亲爱的小朋友们，大家好呀！我是你们的喵喵小仙～最近《哪吒 2》特别火，好多小朋友都留言想听哪吒闹海的故事。我想了又想，电影你们都看过了嘛~于是决定把我小时候看过的动画片《哪吒闹海》讲给大家听。那时候看的我眼泪哗哗的呀！那让我们一起来听听，和电影里的情节有什么不一样吧！"},{"id":"2691834466","name":"哪吒闹海 007 告上天庭","duration":413,"desc":"亲爱的小朋友们，大家好呀！我是你们的喵喵小仙～最近《哪吒 2》特别火，好多小朋友都留言想听哪吒闹海的故事。我想了又想，电影你们都看过了嘛~于是决定把我小时候看过的动画片《哪吒闹海》讲给大家听。那时候看的我眼泪哗哗的呀！那让我们一起来听听，和电影里的情节有什么不一样吧！"},{"id":"2691822134","name":"哪吒闹海 006 龙王发怒","duration":387,"desc":"亲爱的小朋友们，大家好呀！我是你们的喵喵小仙～最近《哪吒 2》特别火，好多小朋友都留言想听哪吒闹海的故事。我想了又想，电影你们都看过了嘛~于是决定把我小时候看过的动画片《哪吒闹海》讲给大家听。那时候看的我眼泪哗哗的呀！那让我们一起来听听，和电影里的情节有什么不一样吧！"},{"id":"2691828886","name":"哪吒闹海 005 大战龙王三太子","duration":430,"desc":"亲爱的小朋友们，大家好呀！我是你们的喵喵小仙～最近《哪吒 2》特别火，好多小朋友都留言想听哪吒闹海的故事。我想了又想，电影你们都看过了嘛~于是决定把我小时候看过的动画片《哪吒闹海》讲给大家听。那时候看的我眼泪哗哗的呀！那让我们一起来听听，和电影里的情节有什么不一样吧！"},{"id":"2691832568","name":"哪吒闹海 004 打伤夜叉","duration":302,"desc":"亲爱的小朋友们，大家好呀！我是你们的喵喵小仙～最近《哪吒 2》特别火，好多小朋友都留言想听哪吒闹海的故事。我想了又想，电影你们都看过了嘛~于是决定把我小时候看过的动画片《哪吒闹海》讲给大家听。那时候看的我眼泪哗哗的呀！那让我们一起来听听，和电影里的情节有什么不一样吧！"},{"id":"2691831800","name":"哪吒闹海 003 夜叉来了","duration":319,"desc":"亲爱的小朋友们，大家好呀！我是你们的喵喵小仙～最近《哪吒 2》特别火，好多小朋友都留言想听哪吒闹海的故事。我想了又想，电影你们都看过了嘛~于是决定把我小时候看过的动画片《哪吒闹海》讲给大家听。那时候看的我眼泪哗哗的呀！那让我们一起来听听，和电影里的情节有什么不一样吧！"},{"id":"2691831805","name":"哪吒闹海 002 拜师太乙真人","duration":290,"desc":"亲爱的小朋友们，大家好呀！我是你们的喵喵小仙～最近《哪吒 2》特别火，好多小朋友都留言想听哪吒闹海的故事。我想了又想，电影你们都看过了嘛~于是决定把我小时候看过的动画片《哪吒闹海》讲给大家听。那时候看的我眼泪哗哗的呀！那让我们一起来听听，和电影里的情节有什么不一样吧！"},{"id":"2691837252","name":"哪吒闹海 001 哪吒出世","duration":309,"desc":"亲爱的小朋友们，大家好呀！我是你们的喵喵小仙～最近《哪吒 2》特别火，好多小朋友都留言想听哪吒闹海的故事。我想了又想，电影你们都看过了嘛~于是决定把我小时候看过的动画片《哪吒闹海》讲给大家听。那时候看的我眼泪哗哗的呀！那让我们一起来听听，和电影里的情节有什么不一样吧！"}]},{"id":"1224157485","name":"乐呵兄弟｜爆笑相声 | 葫芦相声社合集","author":"-相声小品精选","count":29,"pic":"","kw":"相声","episodes":[{"id":"2704572517","name":"《哑语漫谈》 - 乐呵兄弟 [高质量]","duration":863,"desc":"乐呵兄弟｜爆笑相声 | 葫芦相声社合集"},{"id":"2704568912","name":"《哑语表演•下》- 乐呵兄弟 [高质量]","duration":484,"desc":"乐呵兄弟｜爆笑相声 | 葫芦相声社合集"},{"id":"2704576598","name":"《哑语表演•上》- 乐呵兄弟 [高质量]","duration":492,"desc":"乐呵兄弟｜爆笑相声 | 葫芦相声社合集"},{"id":"2704572516","name":"《学电台》下 - 乐呵兄弟 [高质量]","duration":833,"desc":"乐呵兄弟｜爆笑相声 | 葫芦相声社合集"},{"id":"2704573721","name":"《学电台》上 - 乐呵兄弟 [高质量]","duration":872,"desc":"乐呵兄弟｜爆笑相声 | 葫芦相声社合集"},{"id":"2704576599","name":"《脏斌团长》 - 乐呵兄弟 [高质量]","duration":130,"desc":"乐呵兄弟｜爆笑相声 | 葫芦相声社合集"},{"id":"2704564894","name":"《学叫卖》 - 乐呵兄弟 [高质量]","duration":471,"desc":"乐呵兄弟｜爆笑相声 | 葫芦相声社合集"},{"id":"2704569545","name":"《学唱歌》 - 乐呵兄弟 [高质量]","duration":1047,"desc":"乐呵兄弟｜爆笑相声 | 葫芦相声社合集"},{"id":"2704572515","name":"《新说学逗唱》 - 乐呵兄弟 [高质量]","duration":742,"desc":"乐呵兄弟｜爆笑相声 | 葫芦相声社合集"},{"id":"2704570727","name":"《心之火》 - 乐呵兄弟 [高质量]","duration":666,"desc":"乐呵兄弟｜爆笑相声 | 葫芦相声社合集"},{"id":"2704571541","name":"《心理诊所》下 - 乐呵兄弟 [高质量]","duration":834,"desc":"乐呵兄弟｜爆笑相声 | 葫芦相声社合集"},{"id":"2704576596","name":"《心理诊所》上 - 乐呵兄弟 [高质量]","duration":832,"desc":"乐呵兄弟｜爆笑相声 | 葫芦相声社合集"},{"id":"2704576597","name":"《小段》- 乐呵兄弟 [高质量]","duration":76,"desc":"乐呵兄弟｜爆笑相声 | 葫芦相声社合集"},{"id":"2704576595","name":"《西游》 - 乐呵兄弟 [高质量]","duration":554,"desc":"乐呵兄弟｜爆笑相声 | 葫芦相声社合集"},{"id":"2704561136","name":"《舞蹈家•下》- 乐呵兄弟 [高质量]","duration":687,"desc":"乐呵兄弟｜爆笑相声 | 葫芦相声社合集"},{"id":"2704564893","name":"《舞蹈家•上》- 乐呵兄弟 [高质量]","duration":740,"desc":"乐呵兄弟｜爆笑相声 | 葫芦相声社合集"},{"id":"2704566124","name":"《我想当演员》 - 乐呵兄弟 [高质量]","duration":753,"desc":"乐呵兄弟｜爆笑相声 | 葫芦相声社合集"},{"id":"2704570726","name":"《我是舞蹈家》 - 乐呵兄弟 [高质量]","duration":1119,"desc":"乐呵兄弟｜爆笑相声 | 葫芦相声社合集"},{"id":"2704572514","name":"《我是导演》 - 乐呵兄弟 [高质量]","duration":938,"desc":"乐呵兄弟｜爆笑相声 | 葫芦相声社合集"},{"id":"2704568910","name":"《我是大诗人》 - 乐呵兄弟 [高质量]","duration":891,"desc":"乐呵兄弟｜爆笑相声 | 葫芦相声社合集"},{"id":"2704568909","name":"《我去拍戏了》 - 乐呵兄弟 [高质量]","duration":409,"desc":"乐呵兄弟｜爆笑相声 | 葫芦相声社合集"},{"id":"2704561135","name":"《我来逗哏》 - 乐呵兄弟 [高质量]","duration":886,"desc":"乐呵兄弟｜爆笑相声 | 葫芦相声社合集"}]},{"id":"4009","name":"马季相声","author":"马季相声","count":63,"pic":"","kw":"相声","episodes":[{"id":"28267420","name":"学评戏","duration":1019,"desc":"学评戏"},{"id":"28267419","name":"三比零","duration":1295,"desc":"三比零"},{"id":"28267418","name":"请医生","duration":647,"desc":"请医生"},{"id":"28267417","name":"女队长","duration":1074,"desc":"女队长"},{"id":"28267416","name":"穆桂英挂帅","duration":1299,"desc":"穆桂英挂帅"},{"id":"28267415","name":"梦游纽士敦","duration":1315,"desc":"梦游纽士敦"},{"id":"28267414","name":"卖布头","duration":758,"desc":"卖布头"},{"id":"28267412","name":"劳动号子","duration":875,"desc":"劳动号子"},{"id":"28267411","name":"哭论","duration":924,"desc":"哭论"},{"id":"28267410","name":"哭的功能","duration":879,"desc":"哭的功能"},{"id":"28267409","name":"建筑英雄谱","duration":814,"desc":"建筑英雄谱"},{"id":"28267408","name":"画像","duration":1106,"desc":"画像"},{"id":"28267406","name":"广东话","duration":499,"desc":"广东话"},{"id":"28267407","name":"金刚腿","duration":1589,"desc":"金刚腿"},{"id":"28267405","name":"降神会","duration":1414,"desc":"降神会"},{"id":"28267403","name":"好啊好","duration":797,"desc":"好啊好"},{"id":"28267401","name":"海燕","duration":869,"desc":"海燕"},{"id":"28267399","name":"哥俩好","duration":1435,"desc":"哥俩好"},{"id":"28267397","name":"多层饭店","duration":1207,"desc":"多层饭店"},{"id":"28267396","name":"跟谁结婚","duration":868,"desc":"跟谁结婚"},{"id":"28267395","name":"对春联","duration":1107,"desc":"对春联"},{"id":"28267393","name":"都不怨我","duration":742,"desc":"都不怨我"}]},{"id":"995367248","name":"都市：开局快递奖励10个亿！","author":"飞卢听书","count":1046,"pic":"","kw":"都市","episodes":[{"id":"2138067620","name":"都市：开局快递奖励10个亿 1046（完）","duration":563,"desc":"叶玄被【体验生活系统】砸中，只要完成任务，就奖励超豪奖励。 “你完成了一个快递订单，奖励10000元现金！” “你完成了一个跑腿订单，奖励9000万帕加超跑一辆！” “你完成了一个外卖订单，奖励3.5亿二环四合院一座！” “你完成了一个滴滴订单，奖励200多亿西单大悦城一座！” 从此，京城出现了一个开着跑车送快递外卖当服务员的都市传说。 网红女：“帅哥，采访一下，请问当你拥有1000万存款之后，第一反应是……” 叶玄下了一大跳，赶紧查手机，余额显示10亿，然后松了一口气：“还好，钱还在。” 网红女：“我……！！！！！”"},{"id":"2138078846","name":"都市：开局快递奖励10个亿 1045","duration":784,"desc":"叶玄被【体验生活系统】砸中，只要完成任务，就奖励超豪奖励。 “你完成了一个快递订单，奖励10000元现金！” “你完成了一个跑腿订单，奖励9000万帕加超跑一辆！” “你完成了一个外卖订单，奖励3.5亿二环四合院一座！” “你完成了一个滴滴订单，奖励200多亿西单大悦城一座！” 从此，京城出现了一个开着跑车送快递外卖当服务员的都市传说。 网红女：“帅哥，采访一下，请问当你拥有1000万存款之后，第一反应是……” 叶玄下了一大跳，赶紧查手机，余额显示10亿，然后松了一口气：“还好，钱还在。” 网红女：“我……！！！！！”"},{"id":"2138074044","name":"都市：开局快递奖励10个亿 1044","duration":785,"desc":"叶玄被【体验生活系统】砸中，只要完成任务，就奖励超豪奖励。 “你完成了一个快递订单，奖励10000元现金！” “你完成了一个跑腿订单，奖励9000万帕加超跑一辆！” “你完成了一个外卖订单，奖励3.5亿二环四合院一座！” “你完成了一个滴滴订单，奖励200多亿西单大悦城一座！” 从此，京城出现了一个开着跑车送快递外卖当服务员的都市传说。 网红女：“帅哥，采访一下，请问当你拥有1000万存款之后，第一反应是……” 叶玄下了一大跳，赶紧查手机，余额显示10亿，然后松了一口气：“还好，钱还在。” 网红女：“我……！！！！！”"},{"id":"2138078848","name":"都市：开局快递奖励10个亿 1043","duration":800,"desc":"叶玄被【体验生活系统】砸中，只要完成任务，就奖励超豪奖励。 “你完成了一个快递订单，奖励10000元现金！” “你完成了一个跑腿订单，奖励9000万帕加超跑一辆！” “你完成了一个外卖订单，奖励3.5亿二环四合院一座！” “你完成了一个滴滴订单，奖励200多亿西单大悦城一座！” 从此，京城出现了一个开着跑车送快递外卖当服务员的都市传说。 网红女：“帅哥，采访一下，请问当你拥有1000万存款之后，第一反应是……” 叶玄下了一大跳，赶紧查手机，余额显示10亿，然后松了一口气：“还好，钱还在。” 网红女：“我……！！！！！”"},{"id":"2138074967","name":"都市：开局快递奖励10个亿 1042","duration":783,"desc":"叶玄被【体验生活系统】砸中，只要完成任务，就奖励超豪奖励。 “你完成了一个快递订单，奖励10000元现金！” “你完成了一个跑腿订单，奖励9000万帕加超跑一辆！” “你完成了一个外卖订单，奖励3.5亿二环四合院一座！” “你完成了一个滴滴订单，奖励200多亿西单大悦城一座！” 从此，京城出现了一个开着跑车送快递外卖当服务员的都市传说。 网红女：“帅哥，采访一下，请问当你拥有1000万存款之后，第一反应是……” 叶玄下了一大跳，赶紧查手机，余额显示10亿，然后松了一口气：“还好，钱还在。” 网红女：“我……！！！！！”"},{"id":"2138080841","name":"都市：开局快递奖励10个亿 1041","duration":778,"desc":"叶玄被【体验生活系统】砸中，只要完成任务，就奖励超豪奖励。 “你完成了一个快递订单，奖励10000元现金！” “你完成了一个跑腿订单，奖励9000万帕加超跑一辆！” “你完成了一个外卖订单，奖励3.5亿二环四合院一座！” “你完成了一个滴滴订单，奖励200多亿西单大悦城一座！” 从此，京城出现了一个开着跑车送快递外卖当服务员的都市传说。 网红女：“帅哥，采访一下，请问当你拥有1000万存款之后，第一反应是……” 叶玄下了一大跳，赶紧查手机，余额显示10亿，然后松了一口气：“还好，钱还在。” 网红女：“我……！！！！！”"},{"id":"2138076944","name":"都市：开局快递奖励10个亿 1040","duration":788,"desc":"叶玄被【体验生活系统】砸中，只要完成任务，就奖励超豪奖励。 “你完成了一个快递订单，奖励10000元现金！” “你完成了一个跑腿订单，奖励9000万帕加超跑一辆！” “你完成了一个外卖订单，奖励3.5亿二环四合院一座！” “你完成了一个滴滴订单，奖励200多亿西单大悦城一座！” 从此，京城出现了一个开着跑车送快递外卖当服务员的都市传说。 网红女：“帅哥，采访一下，请问当你拥有1000万存款之后，第一反应是……” 叶玄下了一大跳，赶紧查手机，余额显示10亿，然后松了一口气：“还好，钱还在。” 网红女：“我……！！！！！”"},{"id":"2138078847","name":"都市：开局快递奖励10个亿 1039","duration":810,"desc":"叶玄被【体验生活系统】砸中，只要完成任务，就奖励超豪奖励。 “你完成了一个快递订单，奖励10000元现金！” “你完成了一个跑腿订单，奖励9000万帕加超跑一辆！” “你完成了一个外卖订单，奖励3.5亿二环四合院一座！” “你完成了一个滴滴订单，奖励200多亿西单大悦城一座！” 从此，京城出现了一个开着跑车送快递外卖当服务员的都市传说。 网红女：“帅哥，采访一下，请问当你拥有1000万存款之后，第一反应是……” 叶玄下了一大跳，赶紧查手机，余额显示10亿，然后松了一口气：“还好，钱还在。” 网红女：“我……！！！！！”"},{"id":"2138067621","name":"都市：开局快递奖励10个亿 1038","duration":785,"desc":"叶玄被【体验生活系统】砸中，只要完成任务，就奖励超豪奖励。 “你完成了一个快递订单，奖励10000元现金！” “你完成了一个跑腿订单，奖励9000万帕加超跑一辆！” “你完成了一个外卖订单，奖励3.5亿二环四合院一座！” “你完成了一个滴滴订单，奖励200多亿西单大悦城一座！” 从此，京城出现了一个开着跑车送快递外卖当服务员的都市传说。 网红女：“帅哥，采访一下，请问当你拥有1000万存款之后，第一反应是……” 叶玄下了一大跳，赶紧查手机，余额显示10亿，然后松了一口气：“还好，钱还在。” 网红女：“我……！！！！！”"},{"id":"2138073097","name":"都市：开局快递奖励10个亿 1037","duration":784,"desc":"叶玄被【体验生活系统】砸中，只要完成任务，就奖励超豪奖励。 “你完成了一个快递订单，奖励10000元现金！” “你完成了一个跑腿订单，奖励9000万帕加超跑一辆！” “你完成了一个外卖订单，奖励3.5亿二环四合院一座！” “你完成了一个滴滴订单，奖励200多亿西单大悦城一座！” 从此，京城出现了一个开着跑车送快递外卖当服务员的都市传说。 网红女：“帅哥，采访一下，请问当你拥有1000万存款之后，第一反应是……” 叶玄下了一大跳，赶紧查手机，余额显示10亿，然后松了一口气：“还好，钱还在。” 网红女：“我……！！！！！”"},{"id":"2138077943","name":"都市：开局快递奖励10个亿 1036","duration":793,"desc":"叶玄被【体验生活系统】砸中，只要完成任务，就奖励超豪奖励。 “你完成了一个快递订单，奖励10000元现金！” “你完成了一个跑腿订单，奖励9000万帕加超跑一辆！” “你完成了一个外卖订单，奖励3.5亿二环四合院一座！” “你完成了一个滴滴订单，奖励200多亿西单大悦城一座！” 从此，京城出现了一个开着跑车送快递外卖当服务员的都市传说。 网红女：“帅哥，采访一下，请问当你拥有1000万存款之后，第一反应是……” 叶玄下了一大跳，赶紧查手机，余额显示10亿，然后松了一口气：“还好，钱还在。” 网红女：“我……！！！！！”"},{"id":"2138077945","name":"都市：开局快递奖励10个亿 1035","duration":795,"desc":"叶玄被【体验生活系统】砸中，只要完成任务，就奖励超豪奖励。 “你完成了一个快递订单，奖励10000元现金！” “你完成了一个跑腿订单，奖励9000万帕加超跑一辆！” “你完成了一个外卖订单，奖励3.5亿二环四合院一座！” “你完成了一个滴滴订单，奖励200多亿西单大悦城一座！” 从此，京城出现了一个开着跑车送快递外卖当服务员的都市传说。 网红女：“帅哥，采访一下，请问当你拥有1000万存款之后，第一反应是……” 叶玄下了一大跳，赶紧查手机，余额显示10亿，然后松了一口气：“还好，钱还在。” 网红女：“我……！！！！！”"},{"id":"2138073094","name":"都市：开局快递奖励10个亿 1034","duration":795,"desc":"叶玄被【体验生活系统】砸中，只要完成任务，就奖励超豪奖励。 “你完成了一个快递订单，奖励10000元现金！” “你完成了一个跑腿订单，奖励9000万帕加超跑一辆！” “你完成了一个外卖订单，奖励3.5亿二环四合院一座！” “你完成了一个滴滴订单，奖励200多亿西单大悦城一座！” 从此，京城出现了一个开着跑车送快递外卖当服务员的都市传说。 网红女：“帅哥，采访一下，请问当你拥有1000万存款之后，第一反应是……” 叶玄下了一大跳，赶紧查手机，余额显示10亿，然后松了一口气：“还好，钱还在。” 网红女：“我……！！！！！”"},{"id":"2138073095","name":"都市：开局快递奖励10个亿 1033","duration":785,"desc":"叶玄被【体验生活系统】砸中，只要完成任务，就奖励超豪奖励。 “你完成了一个快递订单，奖励10000元现金！” “你完成了一个跑腿订单，奖励9000万帕加超跑一辆！” “你完成了一个外卖订单，奖励3.5亿二环四合院一座！” “你完成了一个滴滴订单，奖励200多亿西单大悦城一座！” 从此，京城出现了一个开着跑车送快递外卖当服务员的都市传说。 网红女：“帅哥，采访一下，请问当你拥有1000万存款之后，第一反应是……” 叶玄下了一大跳，赶紧查手机，余额显示10亿，然后松了一口气：“还好，钱还在。” 网红女：“我……！！！！！”"},{"id":"2138080840","name":"都市：开局快递奖励10个亿 1032","duration":788,"desc":"叶玄被【体验生活系统】砸中，只要完成任务，就奖励超豪奖励。 “你完成了一个快递订单，奖励10000元现金！” “你完成了一个跑腿订单，奖励9000万帕加超跑一辆！” “你完成了一个外卖订单，奖励3.5亿二环四合院一座！” “你完成了一个滴滴订单，奖励200多亿西单大悦城一座！” 从此，京城出现了一个开着跑车送快递外卖当服务员的都市传说。 网红女：“帅哥，采访一下，请问当你拥有1000万存款之后，第一反应是……” 叶玄下了一大跳，赶紧查手机，余额显示10亿，然后松了一口气：“还好，钱还在。” 网红女：“我……！！！！！”"},{"id":"2138070540","name":"都市：开局快递奖励10个亿 1031","duration":785,"desc":"叶玄被【体验生活系统】砸中，只要完成任务，就奖励超豪奖励。 “你完成了一个快递订单，奖励10000元现金！” “你完成了一个跑腿订单，奖励9000万帕加超跑一辆！” “你完成了一个外卖订单，奖励3.5亿二环四合院一座！” “你完成了一个滴滴订单，奖励200多亿西单大悦城一座！” 从此，京城出现了一个开着跑车送快递外卖当服务员的都市传说。 网红女：“帅哥，采访一下，请问当你拥有1000万存款之后，第一反应是……” 叶玄下了一大跳，赶紧查手机，余额显示10亿，然后松了一口气：“还好，钱还在。” 网红女：“我……！！！！！”"},{"id":"2138074966","name":"都市：开局快递奖励10个亿 1030","duration":784,"desc":"叶玄被【体验生活系统】砸中，只要完成任务，就奖励超豪奖励。 “你完成了一个快递订单，奖励10000元现金！” “你完成了一个跑腿订单，奖励9000万帕加超跑一辆！” “你完成了一个外卖订单，奖励3.5亿二环四合院一座！” “你完成了一个滴滴订单，奖励200多亿西单大悦城一座！” 从此，京城出现了一个开着跑车送快递外卖当服务员的都市传说。 网红女：“帅哥，采访一下，请问当你拥有1000万存款之后，第一反应是……” 叶玄下了一大跳，赶紧查手机，余额显示10亿，然后松了一口气：“还好，钱还在。” 网红女：“我……！！！！！”"},{"id":"2138077944","name":"都市：开局快递奖励10个亿 1029","duration":787,"desc":"叶玄被【体验生活系统】砸中，只要完成任务，就奖励超豪奖励。 “你完成了一个快递订单，奖励10000元现金！” “你完成了一个跑腿订单，奖励9000万帕加超跑一辆！” “你完成了一个外卖订单，奖励3.5亿二环四合院一座！” “你完成了一个滴滴订单，奖励200多亿西单大悦城一座！” 从此，京城出现了一个开着跑车送快递外卖当服务员的都市传说。 网红女：“帅哥，采访一下，请问当你拥有1000万存款之后，第一反应是……” 叶玄下了一大跳，赶紧查手机，余额显示10亿，然后松了一口气：“还好，钱还在。” 网红女：“我……！！！！！”"},{"id":"2138073096","name":"都市：开局快递奖励10个亿 1028","duration":800,"desc":"叶玄被【体验生活系统】砸中，只要完成任务，就奖励超豪奖励。 “你完成了一个快递订单，奖励10000元现金！” “你完成了一个跑腿订单，奖励9000万帕加超跑一辆！” “你完成了一个外卖订单，奖励3.5亿二环四合院一座！” “你完成了一个滴滴订单，奖励200多亿西单大悦城一座！” 从此，京城出现了一个开着跑车送快递外卖当服务员的都市传说。 网红女：“帅哥，采访一下，请问当你拥有1000万存款之后，第一反应是……” 叶玄下了一大跳，赶紧查手机，余额显示10亿，然后松了一口气：“还好，钱还在。” 网红女：“我……！！！！！”"},{"id":"2138074040","name":"都市：开局快递奖励10个亿 1027","duration":789,"desc":"叶玄被【体验生活系统】砸中，只要完成任务，就奖励超豪奖励。 “你完成了一个快递订单，奖励10000元现金！” “你完成了一个跑腿订单，奖励9000万帕加超跑一辆！” “你完成了一个外卖订单，奖励3.5亿二环四合院一座！” “你完成了一个滴滴订单，奖励200多亿西单大悦城一座！” 从此，京城出现了一个开着跑车送快递外卖当服务员的都市传说。 网红女：“帅哥，采访一下，请问当你拥有1000万存款之后，第一反应是……” 叶玄下了一大跳，赶紧查手机，余额显示10亿，然后松了一口气：“还好，钱还在。” 网红女：“我……！！！！！”"},{"id":"2138067619","name":"都市：开局快递奖励10个亿 1026","duration":792,"desc":"叶玄被【体验生活系统】砸中，只要完成任务，就奖励超豪奖励。 “你完成了一个快递订单，奖励10000元现金！” “你完成了一个跑腿订单，奖励9000万帕加超跑一辆！” “你完成了一个外卖订单，奖励3.5亿二环四合院一座！” “你完成了一个滴滴订单，奖励200多亿西单大悦城一座！” 从此，京城出现了一个开着跑车送快递外卖当服务员的都市传说。 网红女：“帅哥，采访一下，请问当你拥有1000万存款之后，第一反应是……” 叶玄下了一大跳，赶紧查手机，余额显示10亿，然后松了一口气：“还好，钱还在。” 网红女：“我……！！！！！”"},{"id":"2138076941","name":"都市：开局快递奖励10个亿 1025","duration":803,"desc":"叶玄被【体验生活系统】砸中，只要完成任务，就奖励超豪奖励。 “你完成了一个快递订单，奖励10000元现金！” “你完成了一个跑腿订单，奖励9000万帕加超跑一辆！” “你完成了一个外卖订单，奖励3.5亿二环四合院一座！” “你完成了一个滴滴订单，奖励200多亿西单大悦城一座！” 从此，京城出现了一个开着跑车送快递外卖当服务员的都市传说。 网红女：“帅哥，采访一下，请问当你拥有1000万存款之后，第一反应是……” 叶玄下了一大跳，赶紧查手机，余额显示10亿，然后松了一口气：“还好，钱还在。” 网红女：“我……！！！！！”"}]},{"id":"984306288","name":"暗格里的秘密 周斯越/丁羡","author":"ma0110c","count":115,"pic":"","kw":"言情","episodes":[{"id":"2009764203","name":"《暗格里的秘密》第115集 完结","duration":91,"desc":"每个人的心中，都有一个少年。 阳光痞气，沉默寡言，惊艳岁月。 一旦遇见，铭心镂骨。 于丁羡而言，周斯越就是这样的存在。 年少时，他们是我闹你笑的暧昧同桌；长大后，他们成了我追你躲的难言之交。 纵然荆棘丛生，他始终是她誓死也要捍卫的军旗。 因为他曾说：“彼方尚有荣光在。” 即便荣辱沉浮，他依然护她不受分毫的委屈。 因为他还说过：“有些事，看破不说破，丁羡，你跟着我，我不会让你受委屈的。” 花谢花开这么多年，你还在我身边，便是时光最好的秘密。"},{"id":"2009767783","name":"《暗格里的秘密》第114集","duration":151,"desc":"每个人的心中，都有一个少年。 阳光痞气，沉默寡言，惊艳岁月。 一旦遇见，铭心镂骨。 于丁羡而言，周斯越就是这样的存在。 年少时，他们是我闹你笑的暧昧同桌；长大后，他们成了我追你躲的难言之交。 纵然荆棘丛生，他始终是她誓死也要捍卫的军旗。 因为他曾说：“彼方尚有荣光在。” 即便荣辱沉浮，他依然护她不受分毫的委屈。 因为他还说过：“有些事，看破不说破，丁羡，你跟着我，我不会让你受委屈的。” 花谢花开这么多年，你还在我身边，便是时光最好的秘密。"},{"id":"2009760268","name":"《暗格里的秘密》第113集","duration":217,"desc":"每个人的心中，都有一个少年。 阳光痞气，沉默寡言，惊艳岁月。 一旦遇见，铭心镂骨。 于丁羡而言，周斯越就是这样的存在。 年少时，他们是我闹你笑的暧昧同桌；长大后，他们成了我追你躲的难言之交。 纵然荆棘丛生，他始终是她誓死也要捍卫的军旗。 因为他曾说：“彼方尚有荣光在。” 即便荣辱沉浮，他依然护她不受分毫的委屈。 因为他还说过：“有些事，看破不说破，丁羡，你跟着我，我不会让你受委屈的。” 花谢花开这么多年，你还在我身边，便是时光最好的秘密。"},{"id":"2009765934","name":"《暗格里的秘密》第112集","duration":287,"desc":"每个人的心中，都有一个少年。 阳光痞气，沉默寡言，惊艳岁月。 一旦遇见，铭心镂骨。 于丁羡而言，周斯越就是这样的存在。 年少时，他们是我闹你笑的暧昧同桌；长大后，他们成了我追你躲的难言之交。 纵然荆棘丛生，他始终是她誓死也要捍卫的军旗。 因为他曾说：“彼方尚有荣光在。” 即便荣辱沉浮，他依然护她不受分毫的委屈。 因为他还说过：“有些事，看破不说破，丁羡，你跟着我，我不会让你受委屈的。” 花谢花开这么多年，你还在我身边，便是时光最好的秘密。"},{"id":"2009758307","name":"《暗格里的秘密》第111集","duration":312,"desc":"每个人的心中，都有一个少年。 阳光痞气，沉默寡言，惊艳岁月。 一旦遇见，铭心镂骨。 于丁羡而言，周斯越就是这样的存在。 年少时，他们是我闹你笑的暧昧同桌；长大后，他们成了我追你躲的难言之交。 纵然荆棘丛生，他始终是她誓死也要捍卫的军旗。 因为他曾说：“彼方尚有荣光在。” 即便荣辱沉浮，他依然护她不受分毫的委屈。 因为他还说过：“有些事，看破不说破，丁羡，你跟着我，我不会让你受委屈的。” 花谢花开这么多年，你还在我身边，便是时光最好的秘密。"},{"id":"2009756572","name":"《暗格里的秘密》第110集","duration":641,"desc":"每个人的心中，都有一个少年。 阳光痞气，沉默寡言，惊艳岁月。 一旦遇见，铭心镂骨。 于丁羡而言，周斯越就是这样的存在。 年少时，他们是我闹你笑的暧昧同桌；长大后，他们成了我追你躲的难言之交。 纵然荆棘丛生，他始终是她誓死也要捍卫的军旗。 因为他曾说：“彼方尚有荣光在。” 即便荣辱沉浮，他依然护她不受分毫的委屈。 因为他还说过：“有些事，看破不说破，丁羡，你跟着我，我不会让你受委屈的。” 花谢花开这么多年，你还在我身边，便是时光最好的秘密。"},{"id":"2009767784","name":"《暗格里的秘密》第109集","duration":659,"desc":"每个人的心中，都有一个少年。 阳光痞气，沉默寡言，惊艳岁月。 一旦遇见，铭心镂骨。 于丁羡而言，周斯越就是这样的存在。 年少时，他们是我闹你笑的暧昧同桌；长大后，他们成了我追你躲的难言之交。 纵然荆棘丛生，他始终是她誓死也要捍卫的军旗。 因为他曾说：“彼方尚有荣光在。” 即便荣辱沉浮，他依然护她不受分毫的委屈。 因为他还说过：“有些事，看破不说破，丁羡，你跟着我，我不会让你受委屈的。” 花谢花开这么多年，你还在我身边，便是时光最好的秘密。"},{"id":"2009760267","name":"《暗格里的秘密》第108集","duration":609,"desc":"每个人的心中，都有一个少年。 阳光痞气，沉默寡言，惊艳岁月。 一旦遇见，铭心镂骨。 于丁羡而言，周斯越就是这样的存在。 年少时，他们是我闹你笑的暧昧同桌；长大后，他们成了我追你躲的难言之交。 纵然荆棘丛生，他始终是她誓死也要捍卫的军旗。 因为他曾说：“彼方尚有荣光在。” 即便荣辱沉浮，他依然护她不受分毫的委屈。 因为他还说过：“有些事，看破不说破，丁羡，你跟着我，我不会让你受委屈的。” 花谢花开这么多年，你还在我身边，便是时光最好的秘密。"},{"id":"2009764964","name":"《暗格里的秘密》第107集","duration":569,"desc":"每个人的心中，都有一个少年。 阳光痞气，沉默寡言，惊艳岁月。 一旦遇见，铭心镂骨。 于丁羡而言，周斯越就是这样的存在。 年少时，他们是我闹你笑的暧昧同桌；长大后，他们成了我追你躲的难言之交。 纵然荆棘丛生，他始终是她誓死也要捍卫的军旗。 因为他曾说：“彼方尚有荣光在。” 即便荣辱沉浮，他依然护她不受分毫的委屈。 因为他还说过：“有些事，看破不说破，丁羡，你跟着我，我不会让你受委屈的。” 花谢花开这么多年，你还在我身边，便是时光最好的秘密。"},{"id":"2009756571","name":"《暗格里的秘密》第106集","duration":598,"desc":"每个人的心中，都有一个少年。 阳光痞气，沉默寡言，惊艳岁月。 一旦遇见，铭心镂骨。 于丁羡而言，周斯越就是这样的存在。 年少时，他们是我闹你笑的暧昧同桌；长大后，他们成了我追你躲的难言之交。 纵然荆棘丛生，他始终是她誓死也要捍卫的军旗。 因为他曾说：“彼方尚有荣光在。” 即便荣辱沉浮，他依然护她不受分毫的委屈。 因为他还说过：“有些事，看破不说破，丁羡，你跟着我，我不会让你受委屈的。” 花谢花开这么多年，你还在我身边，便是时光最好的秘密。"},{"id":"2009766888","name":"《暗格里的秘密》第105集","duration":750,"desc":"每个人的心中，都有一个少年。 阳光痞气，沉默寡言，惊艳岁月。 一旦遇见，铭心镂骨。 于丁羡而言，周斯越就是这样的存在。 年少时，他们是我闹你笑的暧昧同桌；长大后，他们成了我追你躲的难言之交。 纵然荆棘丛生，他始终是她誓死也要捍卫的军旗。 因为他曾说：“彼方尚有荣光在。” 即便荣辱沉浮，他依然护她不受分毫的委屈。 因为他还说过：“有些事，看破不说破，丁羡，你跟着我，我不会让你受委屈的。” 花谢花开这么多年，你还在我身边，便是时光最好的秘密。"},{"id":"2009761224","name":"《暗格里的秘密》第104集","duration":672,"desc":"每个人的心中，都有一个少年。 阳光痞气，沉默寡言，惊艳岁月。 一旦遇见，铭心镂骨。 于丁羡而言，周斯越就是这样的存在。 年少时，他们是我闹你笑的暧昧同桌；长大后，他们成了我追你躲的难言之交。 纵然荆棘丛生，他始终是她誓死也要捍卫的军旗。 因为他曾说：“彼方尚有荣光在。” 即便荣辱沉浮，他依然护她不受分毫的委屈。 因为他还说过：“有些事，看破不说破，丁羡，你跟着我，我不会让你受委屈的。” 花谢花开这么多年，你还在我身边，便是时光最好的秘密。"},{"id":"2009760269","name":"《暗格里的秘密》第103集","duration":600,"desc":"每个人的心中，都有一个少年。 阳光痞气，沉默寡言，惊艳岁月。 一旦遇见，铭心镂骨。 于丁羡而言，周斯越就是这样的存在。 年少时，他们是我闹你笑的暧昧同桌；长大后，他们成了我追你躲的难言之交。 纵然荆棘丛生，他始终是她誓死也要捍卫的军旗。 因为他曾说：“彼方尚有荣光在。” 即便荣辱沉浮，他依然护她不受分毫的委屈。 因为他还说过：“有些事，看破不说破，丁羡，你跟着我，我不会让你受委屈的。” 花谢花开这么多年，你还在我身边，便是时光最好的秘密。"},{"id":"2009756573","name":"《暗格里的秘密》第102集","duration":621,"desc":"每个人的心中，都有一个少年。 阳光痞气，沉默寡言，惊艳岁月。 一旦遇见，铭心镂骨。 于丁羡而言，周斯越就是这样的存在。 年少时，他们是我闹你笑的暧昧同桌；长大后，他们成了我追你躲的难言之交。 纵然荆棘丛生，他始终是她誓死也要捍卫的军旗。 因为他曾说：“彼方尚有荣光在。” 即便荣辱沉浮，他依然护她不受分毫的委屈。 因为他还说过：“有些事，看破不说破，丁羡，你跟着我，我不会让你受委屈的。” 花谢花开这么多年，你还在我身边，便是时光最好的秘密。"},{"id":"2009764205","name":"《暗格里的秘密》第101集","duration":649,"desc":"每个人的心中，都有一个少年。 阳光痞气，沉默寡言，惊艳岁月。 一旦遇见，铭心镂骨。 于丁羡而言，周斯越就是这样的存在。 年少时，他们是我闹你笑的暧昧同桌；长大后，他们成了我追你躲的难言之交。 纵然荆棘丛生，他始终是她誓死也要捍卫的军旗。 因为他曾说：“彼方尚有荣光在。” 即便荣辱沉浮，他依然护她不受分毫的委屈。 因为他还说过：“有些事，看破不说破，丁羡，你跟着我，我不会让你受委屈的。” 花谢花开这么多年，你还在我身边，便是时光最好的秘密。"},{"id":"2009761225","name":"《暗格里的秘密》第100集","duration":961,"desc":"每个人的心中，都有一个少年。 阳光痞气，沉默寡言，惊艳岁月。 一旦遇见，铭心镂骨。 于丁羡而言，周斯越就是这样的存在。 年少时，他们是我闹你笑的暧昧同桌；长大后，他们成了我追你躲的难言之交。 纵然荆棘丛生，他始终是她誓死也要捍卫的军旗。 因为他曾说：“彼方尚有荣光在。” 即便荣辱沉浮，他依然护她不受分毫的委屈。 因为他还说过：“有些事，看破不说破，丁羡，你跟着我，我不会让你受委屈的。” 花谢花开这么多年，你还在我身边，便是时光最好的秘密。"},{"id":"2009756570","name":"《暗格里的秘密》第99集","duration":649,"desc":"每个人的心中，都有一个少年。 阳光痞气，沉默寡言，惊艳岁月。 一旦遇见，铭心镂骨。 于丁羡而言，周斯越就是这样的存在。 年少时，他们是我闹你笑的暧昧同桌；长大后，他们成了我追你躲的难言之交。 纵然荆棘丛生，他始终是她誓死也要捍卫的军旗。 因为他曾说：“彼方尚有荣光在。” 即便荣辱沉浮，他依然护她不受分毫的委屈。 因为他还说过：“有些事，看破不说破，丁羡，你跟着我，我不会让你受委屈的。” 花谢花开这么多年，你还在我身边，便是时光最好的秘密。"},{"id":"2009767785","name":"《暗格里的秘密》第98集","duration":706,"desc":"每个人的心中，都有一个少年。 阳光痞气，沉默寡言，惊艳岁月。 一旦遇见，铭心镂骨。 于丁羡而言，周斯越就是这样的存在。 年少时，他们是我闹你笑的暧昧同桌；长大后，他们成了我追你躲的难言之交。 纵然荆棘丛生，他始终是她誓死也要捍卫的军旗。 因为他曾说：“彼方尚有荣光在。” 即便荣辱沉浮，他依然护她不受分毫的委屈。 因为他还说过：“有些事，看破不说破，丁羡，你跟着我，我不会让你受委屈的。” 花谢花开这么多年，你还在我身边，便是时光最好的秘密。"},{"id":"2009764960","name":"《暗格里的秘密》第97集","duration":734,"desc":"每个人的心中，都有一个少年。 阳光痞气，沉默寡言，惊艳岁月。 一旦遇见，铭心镂骨。 于丁羡而言，周斯越就是这样的存在。 年少时，他们是我闹你笑的暧昧同桌；长大后，他们成了我追你躲的难言之交。 纵然荆棘丛生，他始终是她誓死也要捍卫的军旗。 因为他曾说：“彼方尚有荣光在。” 即便荣辱沉浮，他依然护她不受分毫的委屈。 因为他还说过：“有些事，看破不说破，丁羡，你跟着我，我不会让你受委屈的。” 花谢花开这么多年，你还在我身边，便是时光最好的秘密。"},{"id":"2009761223","name":"《暗格里的秘密》第96集","duration":639,"desc":"每个人的心中，都有一个少年。 阳光痞气，沉默寡言，惊艳岁月。 一旦遇见，铭心镂骨。 于丁羡而言，周斯越就是这样的存在。 年少时，他们是我闹你笑的暧昧同桌；长大后，他们成了我追你躲的难言之交。 纵然荆棘丛生，他始终是她誓死也要捍卫的军旗。 因为他曾说：“彼方尚有荣光在。” 即便荣辱沉浮，他依然护她不受分毫的委屈。 因为他还说过：“有些事，看破不说破，丁羡，你跟着我，我不会让你受委屈的。” 花谢花开这么多年，你还在我身边，便是时光最好的秘密。"},{"id":"2009758306","name":"《暗格里的秘密》第95集","duration":647,"desc":"每个人的心中，都有一个少年。 阳光痞气，沉默寡言，惊艳岁月。 一旦遇见，铭心镂骨。 于丁羡而言，周斯越就是这样的存在。 年少时，他们是我闹你笑的暧昧同桌；长大后，他们成了我追你躲的难言之交。 纵然荆棘丛生，他始终是她誓死也要捍卫的军旗。 因为他曾说：“彼方尚有荣光在。” 即便荣辱沉浮，他依然护她不受分毫的委屈。 因为他还说过：“有些事，看破不说破，丁羡，你跟着我，我不会让你受委屈的。” 花谢花开这么多年，你还在我身边，便是时光最好的秘密。"},{"id":"2009764199","name":"《暗格里的秘密》第94集","duration":583,"desc":"每个人的心中，都有一个少年。 阳光痞气，沉默寡言，惊艳岁月。 一旦遇见，铭心镂骨。 于丁羡而言，周斯越就是这样的存在。 年少时，他们是我闹你笑的暧昧同桌；长大后，他们成了我追你躲的难言之交。 纵然荆棘丛生，他始终是她誓死也要捍卫的军旗。 因为他曾说：“彼方尚有荣光在。” 即便荣辱沉浮，他依然护她不受分毫的委屈。 因为他还说过：“有些事，看破不说破，丁羡，你跟着我，我不会让你受委屈的。” 花谢花开这么多年，你还在我身边，便是时光最好的秘密。"}]},{"id":"1486110019","name":"《科幻世界》杂志有声剧丨反乌托邦特辑","author":"科幻世界有声频道","count":49,"pic":"","kw":"科幻","episodes":[{"id":"3346032712","name":"《烛炬》02-李凯扬丨乌托邦：“吞命屋”","duration":596,"desc":"兴起/覆灭?到底发生了什么！ 这座“围城”将是怎样的世界？ 是“喜乐”还是邪恶？ 用技术获取感官，人类会陷入“永恒”还是“迷惘”？ 代码束缚人性，葬礼变成笑话！ 人工智能快帮我实现梦想吧！"},{"id":"3346047785","name":"《烛炬》01-李凯扬丨乌托邦：“吞命屋”","duration":589,"desc":"兴起/覆灭?到底发生了什么！ 这座“围城”将是怎样的世界？ 是“喜乐”还是邪恶？ 用技术获取感官，人类会陷入“永恒”还是“迷惘”？ 代码束缚人性，葬礼变成笑话！ 人工智能快帮我实现梦想吧！"},{"id":"3346043877","name":"《银河系酒鬼传说》10-凌子建丨乌托邦：让我们去灌醉群星","duration":815,"desc":"兴起/覆灭?到底发生了什么！ 这座“围城”将是怎样的世界？ 是“喜乐”还是邪恶？ 用技术获取感官，人类会陷入“永恒”还是“迷惘”？ 代码束缚人性，葬礼变成笑话！ 人工智能快帮我实现梦想吧！"},{"id":"3346037498","name":"《银河系酒鬼传说》09-凌子建丨乌托邦：让我们去灌醉群星","duration":714,"desc":"兴起/覆灭?到底发生了什么！ 这座“围城”将是怎样的世界？ 是“喜乐”还是邪恶？ 用技术获取感官，人类会陷入“永恒”还是“迷惘”？ 代码束缚人性，葬礼变成笑话！ 人工智能快帮我实现梦想吧！"},{"id":"3346039170","name":"《银河系酒鬼传说》08-凌子建丨乌托邦：让我们去灌醉群星","duration":713,"desc":"兴起/覆灭?到底发生了什么！ 这座“围城”将是怎样的世界？ 是“喜乐”还是邪恶？ 用技术获取感官，人类会陷入“永恒”还是“迷惘”？ 代码束缚人性，葬礼变成笑话！ 人工智能快帮我实现梦想吧！"},{"id":"3346044852","name":"《银河系酒鬼传说》07-凌子建丨乌托邦：让我们去灌醉群星","duration":699,"desc":"兴起/覆灭?到底发生了什么！ 这座“围城”将是怎样的世界？ 是“喜乐”还是邪恶？ 用技术获取感官，人类会陷入“永恒”还是“迷惘”？ 代码束缚人性，葬礼变成笑话！ 人工智能快帮我实现梦想吧！"},{"id":"3346032710","name":"《银河系酒鬼传说》06-凌子建丨乌托邦：让我们去灌醉群星","duration":659,"desc":"兴起/覆灭?到底发生了什么！ 这座“围城”将是怎样的世界？ 是“喜乐”还是邪恶？ 用技术获取感官，人类会陷入“永恒”还是“迷惘”？ 代码束缚人性，葬礼变成笑话！ 人工智能快帮我实现梦想吧！"},{"id":"3346032711","name":"《银河系酒鬼传说》05-凌子建丨乌托邦：让我们去灌醉群星","duration":714,"desc":"兴起/覆灭?到底发生了什么！ 这座“围城”将是怎样的世界？ 是“喜乐”还是邪恶？ 用技术获取感官，人类会陷入“永恒”还是“迷惘”？ 代码束缚人性，葬礼变成笑话！ 人工智能快帮我实现梦想吧！"},{"id":"3346043873","name":"《银河系酒鬼传说》04-凌子建丨乌托邦：让我们去灌醉群星","duration":668,"desc":"兴起/覆灭?到底发生了什么！ 这座“围城”将是怎样的世界？ 是“喜乐”还是邪恶？ 用技术获取感官，人类会陷入“永恒”还是“迷惘”？ 代码束缚人性，葬礼变成笑话！ 人工智能快帮我实现梦想吧！"},{"id":"3346042004","name":"《银河系酒鬼传说》03-凌子建丨乌托邦：让我们去灌醉群星","duration":677,"desc":"兴起/覆灭?到底发生了什么！ 这座“围城”将是怎样的世界？ 是“喜乐”还是邪恶？ 用技术获取感官，人类会陷入“永恒”还是“迷惘”？ 代码束缚人性，葬礼变成笑话！ 人工智能快帮我实现梦想吧！"},{"id":"3346037492","name":"《银河系酒鬼传说》02-凌子建丨乌托邦：让我们去灌醉群星","duration":651,"desc":"兴起/覆灭?到底发生了什么！ 这座“围城”将是怎样的世界？ 是“喜乐”还是邪恶？ 用技术获取感官，人类会陷入“永恒”还是“迷惘”？ 代码束缚人性，葬礼变成笑话！ 人工智能快帮我实现梦想吧！"},{"id":"3346034620","name":"《银河系酒鬼传说》01-凌子建丨乌托邦：让我们去灌醉群星","duration":661,"desc":"兴起/覆灭?到底发生了什么！ 这座“围城”将是怎样的世界？ 是“喜乐”还是邪恶？ 用技术获取感官，人类会陷入“永恒”还是“迷惘”？ 代码束缚人性，葬礼变成笑话！ 人工智能快帮我实现梦想吧！"},{"id":"3346030777","name":"《涂色世界》03 慕明   乌托邦：如愿后的“我”，真的“如愿”了吗？","duration":1369,"desc":"兴起/覆灭?到底发生了什么！ 这座“围城”将是怎样的世界？ 是“喜乐”还是邪恶？ 用技术获取感官，人类会陷入“永恒”还是“迷惘”？ 代码束缚人性，葬礼变成笑话！ 人工智能快帮我实现梦想吧！"},{"id":"3347084382","name":"《涂色世界》02 慕明   乌托邦：如愿后的“我”，真的“如愿”了吗？","duration":1302,"desc":"兴起/覆灭?到底发生了什么！ 这座“围城”将是怎样的世界？ 是“喜乐”还是邪恶？ 用技术获取感官，人类会陷入“永恒”还是“迷惘”？ 代码束缚人性，葬礼变成笑话！ 人工智能快帮我实现梦想吧！"},{"id":"3346030768","name":"《涂色世界》01 慕明   乌托邦：如愿后的“我”，真的“如愿”了吗？","duration":1261,"desc":"兴起/覆灭?到底发生了什么！ 这座“围城”将是怎样的世界？ 是“喜乐”还是邪恶？ 用技术获取感官，人类会陷入“永恒”还是“迷惘”？ 代码束缚人性，葬礼变成笑话！ 人工智能快帮我实现梦想吧！"},{"id":"3346034614","name":"《似界》02-王凯丨乌托邦：伪装“似界”","duration":747,"desc":"兴起/覆灭?到底发生了什么！ 这座“围城”将是怎样的世界？ 是“喜乐”还是邪恶？ 用技术获取感官，人类会陷入“永恒”还是“迷惘”？ 代码束缚人性，葬礼变成笑话！ 人工智能快帮我实现梦想吧！"},{"id":"3346030767","name":"《似界》01-王凯丨乌托邦：伪装“似界”","duration":698,"desc":"兴起/覆灭?到底发生了什么！ 这座“围城”将是怎样的世界？ 是“喜乐”还是邪恶？ 用技术获取感官，人类会陷入“永恒”还是“迷惘”？ 代码束缚人性，葬礼变成笑话！ 人工智能快帮我实现梦想吧！"},{"id":"3346044848","name":"《生而为人》08-彭超丨乌托邦：货真价实的人","duration":681,"desc":"兴起/覆灭?到底发生了什么！ 这座“围城”将是怎样的世界？ 是“喜乐”还是邪恶？ 用技术获取感官，人类会陷入“永恒”还是“迷惘”？ 代码束缚人性，葬礼变成笑话！ 人工智能快帮我实现梦想吧！"},{"id":"3346039169","name":"《生而为人》07-彭超丨乌托邦：货真价实的人","duration":703,"desc":"兴起/覆灭?到底发生了什么！ 这座“围城”将是怎样的世界？ 是“喜乐”还是邪恶？ 用技术获取感官，人类会陷入“永恒”还是“迷惘”？ 代码束缚人性，葬礼变成笑话！ 人工智能快帮我实现梦想吧！"},{"id":"3346037489","name":"《生而为人》06-彭超丨乌托邦：货真价实的人","duration":662,"desc":"兴起/覆灭?到底发生了什么！ 这座“围城”将是怎样的世界？ 是“喜乐”还是邪恶？ 用技术获取感官，人类会陷入“永恒”还是“迷惘”？ 代码束缚人性，葬礼变成笑话！ 人工智能快帮我实现梦想吧！"},{"id":"3346042924","name":"《生而为人》05-彭超丨乌托邦：货真价实的人","duration":638,"desc":"兴起/覆灭?到底发生了什么！ 这座“围城”将是怎样的世界？ 是“喜乐”还是邪恶？ 用技术获取感官，人类会陷入“永恒”还是“迷惘”？ 代码束缚人性，葬礼变成笑话！ 人工智能快帮我实现梦想吧！"},{"id":"3346039167","name":"《生而为人》04-彭超丨乌托邦：货真价实的人","duration":646,"desc":"兴起/覆灭?到底发生了什么！ 这座“围城”将是怎样的世界？ 是“喜乐”还是邪恶？ 用技术获取感官，人类会陷入“永恒”还是“迷惘”？ 代码束缚人性，葬礼变成笑话！ 人工智能快帮我实现梦想吧！"}]}];
+  const $ = (sel) => document.querySelector(sel);
+  const audio = new Audio();
+  audio.preload = 'auto';
+
+  const saved = (key, fallback) => { try { return JSON.parse(localStorage.getItem(key)) ?? fallback; } catch { return fallback; } };
+  const store = (key, value) => { try { localStorage.setItem(key, JSON.stringify(value)); } catch {} };
+
+  const state = {
+    view: 'home', tab: 'reco', chartIndex: 0,
+    home: [], search: [], books: [], episodes: [],
+    queue: [], index: -1, queueName: '',
+    playing: false, lyric: [], lyricIndex: -1, lyricLoading: false, loadSeq: 0,
+    favorites: saved('ml.favorites', []), recent: saved('ml.recent', []),
+    playMode: saved('ml.playMode', 'order'),
+    currentRadio: null,
+    playlists: saved('ml.playlists', []),
+    viewPl: '',
+    urlTry: 0, gdTried: false, audioToken: 0,
+    seeking: false, fxReloading: false,
+  };
+
+  const toastEl = $('#toast');
+  let toastTimer = 0;
+  function toast(text) {
+    toastEl.textContent = text; toastEl.classList.add('on');
+    clearTimeout(toastTimer); toastTimer = setTimeout(() => toastEl.classList.remove('on'), 2200);
+  }
+  const fmt = (sec) => { const s = Math.max(0, Math.floor(sec || 0)); return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`; };
+  const esc = (s) => String(s == null ? '' : s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+
+  /* ---------- 网络 ---------- */
+  async function fetchWithTimeout(url, opts = {}, ms = 12000) {
+    const ctl = new AbortController();
+    const timer = setTimeout(() => ctl.abort(), ms);
+    try { return await fetch(url, { ...opts, signal: ctl.signal }); } finally { clearTimeout(timer); }
+  }
+  async function fetchJSON(url, ms) {
+    const res = await fetchWithTimeout(url, {}, ms);
+    if (!res.ok) throw new Error('HTTP ' + res.status);
+    return res.json();
+  }
+  async function gdApi(params) {
+    return fetchJSON(`${GD_API}?${new URLSearchParams(params).toString()}`);
+  }
+  async function meting(type, id) {
+    let lastErr;
+    for (const base of METING) {
+      try {
+        const res = await fetchWithTimeout(`${base}?server=netease&type=${type}&id=${encodeURIComponent(id)}`, {}, 12000);
+        if (!res.ok) throw new Error('HTTP ' + res.status);
+        if (type === 'lrc' || type === 'url') return await res.text();
+        return await res.json();
+      } catch (e) { lastErr = e; }
+    }
+    throw lastErr || new Error('网络请求失败');
+  }
+  /* 听书接口（网易云电台）：直连 -> 本地代理 -> 公共 CORS 代理，层层回退 */
+  async function netGet(url) {
+    const tries = [
+      () => fetchWithTimeout(url, {}, 5000),
+      () => fetchWithTimeout(LOCAL_PROXY + encodeURIComponent(url), {}, 2500),
+      () => fetchWithTimeout('https://proxy.corsfix.com/?' + url, {}, 4000),
+      () => fetchWithTimeout('https://api.codetabs.com/v1/proxy?quest=' + encodeURIComponent(url), {}, 6000),
+    ];
+    for (const run of tries) { try { const res = await run(); if (res.ok) return await res.json(); } catch {} }
+    throw new Error('听书接口被浏览器跨域拦截了');
+  }
+  const picUrl = (picId) => `${METING[0]}?server=netease&type=pic&id=${encodeURIComponent(picId)}`;
+  function mapTrack(t) {
+    return {
+      id: String(t.id),
+      name: t.name || '未知歌曲',
+      artist: Array.isArray(t.ar) ? t.ar.map((a) => a.name).join(' / ') : (Array.isArray(t.artist) ? t.artist.join(' / ') : '未知歌手'),
+      pic: (t.al && t.al.picUrl) ? t.al.picUrl : (t.al && (t.al.pic_str || t.al.pic) ? picUrl(t.al.pic_str || t.al.pic) : ''),
+      duration: Math.round((t.dt || t.duration || 0) / 1000) || 0,
+      kind: 'song',
+    };
+  }
+  const idFromMeting = (u) => { const m = String(u || '').match(/[?&]id=(\d+)/); return m ? m[1] : ''; };
+
+  /* ---------- 视图 ---------- */
+  function switchView(view) {
+    state.view = view;
+    $('#view-home').style.display = view === 'home' ? '' : 'none';
+    $('#view-books').style.display = view === 'books' ? '' : 'none';
+    $('#view-mine').style.display = view === 'mine' ? '' : 'none';
+    document.querySelectorAll('.nav button').forEach((b) => b.classList.toggle('on', b.dataset.nav === view));
+    if (view === 'mine') renderMine();
+    if (view === 'books' && !state.books.length) loadBooks(BOOK_DEFAULT);
+  }
+  function switchTab(tab) {
+    state.tab = tab;
+    document.querySelectorAll('.tab').forEach((el) => el.classList.toggle('on', el.dataset.tab === tab));
+    document.querySelectorAll('#view-home .page').forEach((el) => el.classList.toggle('on', el.id === `page-${tab}`));
+  }
+
+  /* ---------- 列表 ---------- */
+  function coverEl(song, cls = 'cover') {
+    const d = document.createElement('div'); d.className = cls;
+    const initial = (song.name || '♪').trim().charAt(0) || '♪';
+    d.textContent = initial;
+    if (song.pic) {
+      const img = document.createElement('img'); img.src = song.pic; img.loading = 'lazy'; img.alt = '';
+      img.onerror = () => { img.remove(); d.textContent = initial; };
+      d.textContent = ''; d.appendChild(img);
+    }
+    return d;
+  }
+  function renderList(box, list, opts = {}) {
+    box.innerHTML = '';
+    if (!list.length) { const e = document.createElement('div'); e.className = 'statusline'; e.textContent = opts.empty || '这里还空着'; box.appendChild(e); return; }
+    list.forEach((song, index) => {
+      const row = document.createElement('div');
+      row.className = 'song' + (state.queue[state.index] && state.queue[state.index].id === song.id ? ' playing' : '');
+      row.appendChild(coverEl(song));
+      const meta = document.createElement('div'); meta.className = 'meta';
+      const name = document.createElement('div'); name.className = 'name';
+      const txt = document.createElement('span'); txt.className = 'txt'; txt.textContent = song.name; name.appendChild(txt);
+      if (state.queue[state.index] && state.queue[state.index].id === song.id) { const eq = document.createElement('span'); eq.className = 'eq'; eq.innerHTML = '<i></i><i></i><i></i>'; name.appendChild(eq); }
+      if (song.fee) { const b = document.createElement('span'); b.className = 'badge'; b.textContent = 'VIP'; name.appendChild(b); }
+      const artist = document.createElement('div'); artist.className = 'artist'; artist.textContent = song.artist;
+      meta.appendChild(name); meta.appendChild(artist); row.appendChild(meta);
+      if (song.duration) { const dur = document.createElement('span'); dur.className = 'dur'; dur.textContent = fmt(song.duration); row.appendChild(dur); }
+      const heart = document.createElement('button'); heart.className = 'heart' + (isFav(song.id) ? ' on' : ''); heart.textContent = isFav(song.id) ? '♥' : '♡';
+      heart.addEventListener('click', (e) => { e.stopPropagation(); toggleFav(song); });
+      row.appendChild(heart);
+      const add = document.createElement('button'); add.className = 'pl-add-btn'; add.textContent = '＋'; add.title = '加入歌单';
+      add.addEventListener('click', (e) => { e.stopPropagation(); openPlaySheet('add', song); });
+      row.appendChild(add);
+      row.addEventListener('click', () => { playList(list, index, opts.name || ''); openPlayer(); });
+      box.appendChild(row);
+    });
+  }
+  function renderAll() {
+    renderList($('#homeList'), state.home, { name: $('#secTitle').textContent });
+    renderList($('#searchList'), state.search, { name: '搜索结果' });
+    renderList($('#favList'), state.favorites, { name: '我喜欢', empty: '还没有喜欢的歌，点右边的 ♡' });
+    renderList($('#recentList'), state.recent.slice(0, 20), { name: '最近播放' });
+    if ($('#queueSheet').classList.contains('on')) renderQueue();
+  }
+
+  /* ---------- 首页 ---------- */
+  async function loadChart(index, silent = false) {
+    state.chartIndex = ((index % CHARTS.length) + CHARTS.length) % CHARTS.length;
+    const chart = CHARTS[state.chartIndex];
+    if (!silent) $('#homeStatus').textContent = '正在加载…';
+    try {
+      let tracks = [];
+      try {
+        const arr = await meting('playlist', chart.id);
+        tracks = (Array.isArray(arr) ? arr : []).map((t) => ({
+          id: idFromMeting(t.url), name: t.name || '未知歌曲', artist: t.artist || '未知歌手',
+          pic: (t.pic || '').replace(/^http:/, 'https:'), duration: 0, kind: 'song',
+        })).filter((t) => t.id);
+        if (!tracks.length) throw new Error('empty');
+      } catch (e) {
+        const data = await gdApi({ types: 'playlist', source: 'netease', id: chart.id });
+        tracks = ((data.playlist && data.playlist.tracks) || []).map(mapTrack);
+      }
+      if (!tracks.length) throw new Error('榜单是空的');
+      state.home = tracks;
+      $('#secTitle').textContent = chart.name;
+      $('#homeStatus').textContent = `共 ${tracks.length} 首`;
+      const cover = tracks[0] && tracks[0].pic;
+      if (cover) {
+        $('#heroDaily').style.backgroundImage = `linear-gradient(160deg,rgba(0,0,0,.05),rgba(0,0,0,.55)),url("${cover}")`;
+        $('#heroHot').style.backgroundImage = `linear-gradient(160deg,rgba(0,0,0,.05),rgba(0,0,0,.6)),url("${cover}")`;
+      }
+      renderAll();
+    } catch (error) { $('#homeStatus').textContent = '加载失败：' + (error.message || '网络错误'); }
+  }
+  async function loadChartsInfo() {
+    const grid = $('#chartGrid'); grid.innerHTML = '';
+    for (let i = 0; i < CHARTS.length; i += 1) {
+      const chart = CHARTS[i];
+      const card = document.createElement('div'); card.className = 'chart-card';
+      const cover = document.createElement('div'); cover.className = 'cover'; cover.textContent = '♪';
+      const info = document.createElement('div'); info.style.minWidth = '0';
+      info.innerHTML = `<div class="t">${esc(chart.name)}</div><div class="s">${esc(chart.desc)}</div>`;
+      card.appendChild(cover); card.appendChild(info);
+      card.addEventListener('click', () => { switchTab('reco'); loadChart(i); });
+      grid.appendChild(card);
+      meting('playlist', chart.id).then((arr) => {
+        const url = Array.isArray(arr) && arr[0] && arr[0].pic;
+        if (url) { cover.textContent = ''; const img = document.createElement('img'); img.src = url; img.style.cssText = 'width:100%;height:100%;object-fit:cover'; cover.appendChild(img); }
+      }).catch(() => {});
+    }
+  }
+
+  /* ---------- 搜索 ---------- */
+  function openSearch() { $('#searchOverlay').classList.add('on'); setTimeout(() => $('#searchInput').focus(), 150); }
+  function closeSearch() { $('#searchOverlay').classList.remove('on'); }
+  async function doSearch() {
+    const keyword = $('#searchInput').value.trim();
+    if (!keyword) { toast('先输入歌名或歌手'); return; }
+    $('#searchStatus').textContent = `正在搜索「${keyword}」…`;
+    try {
+      let songs = [];
+      try {
+        const data = await fetchJSON(`${VKEYS}?word=${encodeURIComponent(keyword)}`);
+        if (data && data.code === 200 && Array.isArray(data.data)) {
+          songs = data.data.map((t) => ({
+            id: String(t.id), name: t.song || '未知歌曲', artist: t.singer || '未知歌手',
+            pic: (t.cover || '').replace(/^http:/, 'https:'), duration: 0, kind: 'song',
+          }));
+        }
+      } catch {}
+      if (!songs.length) {
+        const list = await gdApi({ types: 'search', source: 'netease', name: keyword, count: 30, pages: 1 });
+        songs = (Array.isArray(list) ? list : []).map((t) => ({
+          id: String(t.id), name: t.name || '未知歌曲',
+          artist: Array.isArray(t.artist) ? t.artist.join(' / ') : (t.artist || '未知歌手'),
+          pic: t.pic_id ? picUrl(t.pic_id) : '',
+          duration: Math.round((t.duration || 0) / 1000) || 0, kind: 'song',
+        }));
+      }
+      state.search = songs;
+      $('#searchStatus').textContent = songs.length ? `共 ${songs.length} 首` : '没搜到相关歌曲';
+      renderAll();
+    } catch (error) { $('#searchStatus').textContent = '搜索失败：' + (error.message || '网络错误'); }
+  }
+
+  /* ---------- 听书 ---------- */
+  async function loadBooks(keyword) {
+    $('#bookTitle').textContent = keyword === BOOK_DEFAULT ? '听书' : `听书 · ${keyword}`;
+    $('#bookStatus').textContent = '正在加载…';
+    $('#episodeWrap').style.display = 'none';
+    $('#bookGrid').style.display = '';
+    try {
+      const url = `https://music.163.com/api/search/get/web?s=${encodeURIComponent(keyword)}&type=1009&limit=30`;
+      const data = await netGet(url);
+      const radios = ((data.result || {}).djRadios || []);
+      state.books = radios.map((r) => ({
+        id: String(r.id), name: r.name || '未命名',
+        author: (r.dj && r.dj.nickname) || '云音乐电台',
+        count: r.programCount || 0,
+        pic: (r.coverUrl || (r.dj && r.dj.avatarUrl) || '').replace(/^http:/, 'https:'),
+      }));
+      $('#bookStatus').textContent = `共 ${state.books.length} 个电台 · 点一个收听`;
+      renderBooks();
+    } catch (error) {
+      const kw = keyword === BOOK_DEFAULT ? '' : keyword;
+      const list = AUDIOBOOK_FALLBACK.filter((b) => !kw || (b.name + ' ' + (b.kw || '') + ' ' + b.episodes.map((e) => e.name).join(' ')).includes(kw));
+      if (list.length) {
+        state.books = list.map((b) => ({ id: b.id, name: b.name, author: b.author, count: b.count, pic: b.pic }));
+        $('#bookStatus').textContent = `离线目录 · 共 ${state.books.length} 个电台（实时接口被浏览器跨域拦了，先用离线目录）`;
+        renderBooks();
+      } else {
+        $('#bookStatus').textContent = '加载失败：' + (error.message || '网络错误');
+      }
+    }
+  }
+  function renderBooks() {
+    const grid = $('#bookGrid'); grid.innerHTML = '';
+    state.books.forEach((book) => {
+      const card = document.createElement('div'); card.className = 'book-card';
+      const art = document.createElement('div'); art.className = 'art'; art.textContent = (book.name || '书').trim().charAt(0);
+      if (book.pic) { const img = document.createElement('img'); img.src = book.pic; img.loading = 'lazy'; img.onerror = () => img.remove(); art.textContent = ''; art.appendChild(img); }
+      const info = document.createElement('div'); info.className = 'info';
+      info.innerHTML = `<div class="t">${esc(book.name)}</div><div class="s">${esc(book.author)} · ${book.count} 集</div>`;
+      card.appendChild(art); card.appendChild(info);
+      card.addEventListener('click', () => openRadio(book));
+      grid.appendChild(card);
+    });
+  }
+  async function openRadio(book) {
+    state.currentRadio = book;
+    $('#bookStatus').textContent = '正在加载节目…';
+    try {
+      const url = `https://music.163.com/api/dj/program/byradio?radioId=${encodeURIComponent(book.id)}&limit=50&offset=0`;
+      const data = await netGet(url);
+      const programs = data.programs || [];
+      state.episodes = programs.map((p) => {
+        const ms = p.mainSong || {};
+        return {
+          id: String(ms.id || ''), name: p.name || '未命名节目', artist: book.name,
+          pic: (p.coverUrl || book.pic || '').replace(/^http:/, 'https:'),
+          duration: Math.round((p.duration || 0) / 1000),
+          desc: p.description || p.programDesc || p.titbits || '',
+          kind: 'book',
+        };
+      }).filter((e) => e.id);
+      $('#bookGrid').style.display = 'none';
+      $('#episodeWrap').style.display = '';
+      $('#bookTitle').textContent = '听书';
+      $('#episodeTitle').textContent = book.name;
+      $('#episodeStatus').textContent = `共 ${state.episodes.length} 集`;
+      $('#bookStatus').textContent = '';
+      renderList($('#episodeList'), state.episodes, { name: book.name });
+    } catch (error) {
+      const fb = AUDIOBOOK_FALLBACK.find((b) => b.id === String(book.id));
+      if (fb && fb.episodes.length) {
+        state.episodes = fb.episodes.map((e) => ({
+          id: String(e.id), name: e.name || '未命名节目', artist: book.name,
+          pic: fb.pic || '', duration: e.duration || 0, desc: e.desc || '', kind: 'book',
+        }));
+        $('#bookGrid').style.display = 'none';
+        $('#episodeWrap').style.display = '';
+        $('#bookTitle').textContent = '听书';
+        $('#episodeTitle').textContent = book.name;
+        $('#episodeStatus').textContent = `共 ${state.episodes.length} 集 · 离线目录`;
+        $('#bookStatus').textContent = '';
+        renderList($('#episodeList'), state.episodes, { name: book.name });
+      } else {
+        $('#bookStatus').textContent = '节目加载失败：' + (error.message || '网络错误');
+      }
+    }
+  }
+
+  /* ---------- 喜欢 / 最近 ---------- */
+  const isFav = (id) => state.favorites.some((s) => s.id === id);
+  function toggleFav(song) {
+    if (!song) return;
+    if (isFav(song.id)) state.favorites = state.favorites.filter((s) => s.id !== song.id);
+    else state.favorites.unshift({ ...song });
+    store('ml.favorites', state.favorites);
+    updateFavBtn(); renderAll();
+    if (state.view === 'mine') renderMine();
+  }
+  function pushRecent(song) {
+    state.recent = [song, ...state.recent.filter((s) => s.id !== song.id)].slice(0, 50);
+    store('ml.recent', state.recent);
+  }
+  function updateFavBtn() {
+    const song = state.queue[state.index];
+    if (!song) return;
+    const btn = $('#favBtn');
+    btn.textContent = isFav(song.id) ? '♥' : '♡';
+    btn.classList.toggle('on', isFav(song.id));
+  }
+  function renderMine() {
+    $('#statFav b').textContent = state.favorites.length;
+    $('#statRecent b').textContent = state.recent.length;
+    renderAll();
+    renderPlaylists();
+  }
+
+  /* ---------- 自建歌单 / 导入 ---------- */
+  const PL_COLORS = ['linear-gradient(150deg,#ff9db0,#ffd3a8)', 'linear-gradient(150deg,#9db7ff,#c6d4ff)', 'linear-gradient(150deg,#b39dff,#e0d0ff)', 'linear-gradient(150deg,#8fd9c4,#c8f0e2)'];
+  function savePlaylists() { store('ml.playlists', state.playlists); }
+  function newPlaylist(name, songs = []) {
+    const pl = {
+      id: 'pl' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6),
+      name: name || '我的歌单', songs: songs.slice(), createdAt: Date.now(),
+    };
+    state.playlists.unshift(pl); savePlaylists(); renderPlaylists(); return pl;
+  }
+  function addSongToPlaylist(plId, song) {
+    const pl = state.playlists.find((x) => x.id === plId);
+    if (!pl || !song) return false;
+    if (pl.songs.some((x) => x.id === song.id)) return false;
+    pl.songs.push({ ...song }); savePlaylists(); return true;
+  }
+  function renderPlaylists() {
+    const box = $('#playlistList'); if (!box) return;
+    box.innerHTML = '';
+    if (!state.playlists.length) {
+      const e = document.createElement('div'); e.className = 'pl-empty';
+      e.textContent = '还没有歌单。点「＋ 新建」自己组一个，或者点「导入」贴一条歌单链接进来。';
+      box.appendChild(e); return;
+    }
+    state.playlists.forEach((pl, i) => {
+      const row = document.createElement('div'); row.className = 'pl-row';
+      const ic = document.createElement('div'); ic.className = 'pl-ic'; ic.style.background = PL_COLORS[i % PL_COLORS.length]; ic.textContent = '♬';
+      const info = document.createElement('div'); info.className = 'pl-info';
+      info.innerHTML = `<b>${esc(pl.name)}</b><span>${pl.songs.length} 首</span>`;
+      const more = document.createElement('span'); more.className = 'pl-more'; more.textContent = '›';
+      row.appendChild(ic); row.appendChild(info); row.appendChild(more);
+      row.addEventListener('click', () => openPlaylistView(pl.id));
+      box.appendChild(row);
+    });
+  }
+  function openPlaylistView(plId) {
+    const pl = state.playlists.find((x) => x.id === plId); if (!pl) return;
+    state.viewPl = plId;
+    $('#plViewTitle').value = pl.name;
+    $('#plViewStatus').textContent = pl.songs.length ? `共 ${pl.songs.length} 首 · 点一首开始播放，点「−」移出歌单` : '空歌单，去首页/搜索结果里点歌曲右边的「＋」加歌';
+    const box = $('#plViewList'); box.innerHTML = '';
+    pl.songs.forEach((song, index) => {
+      const row = document.createElement('div'); row.className = 'song';
+      row.appendChild(coverEl(song));
+      const meta = document.createElement('div'); meta.className = 'meta';
+      const name = document.createElement('div'); name.className = 'name';
+      const txt = document.createElement('span'); txt.className = 'txt'; txt.textContent = song.name; name.appendChild(txt);
+      const artist = document.createElement('div'); artist.className = 'artist'; artist.textContent = song.artist;
+      meta.appendChild(name); meta.appendChild(artist); row.appendChild(meta);
+      const rm = document.createElement('button'); rm.className = 'pl-add-btn'; rm.textContent = '−'; rm.title = '从歌单移除';
+      rm.addEventListener('click', (e) => {
+        e.stopPropagation();
+        pl.songs.splice(index, 1); savePlaylists(); openPlaylistView(pl.id); renderPlaylists();
+      });
+      row.appendChild(rm);
+      row.addEventListener('click', () => { playList(pl.songs, index, pl.name); openPlayer(); });
+      box.appendChild(row);
+    });
+    $('#plView').classList.add('on');
+  }
+  let playSheetSong = null;
+  function openPlaySheet(mode, song) {
+    playSheetSong = song || null;
+    const title = $('#plSheetTitle'); const body = $('#plSheetBody');
+    body.innerHTML = '';
+    if (mode === 'new') {
+      title.textContent = '新建歌单';
+      body.innerHTML = '<input class="pl-sheet-input" id="plNameInput" placeholder="给歌单起个名字" maxlength="30"><button class="pl-sheet-btn" id="plNameOk">创建歌单</button><p class="pl-sheet-hint">创建后，在任意歌曲右边点「＋」就能把歌加进来。</p>';
+      $('#plNameOk').addEventListener('click', () => {
+        const name = $('#plNameInput').value.trim() || `我的歌单 ${state.playlists.length + 1}`;
+        const pl = newPlaylist(name);
+        if (playSheetSong) { addSongToPlaylist(pl.id, playSheetSong); toast(`已加入「${name}」`); }
+        else toast(`歌单「${name}」建好啦`);
+        closeSheet('#plSheet'); renderPlaylists();
+      });
+      setTimeout(() => { const el = $('#plNameInput'); if (el) el.focus(); }, 220);
+    } else if (mode === 'import') {
+      title.textContent = '导入歌单';
+      body.innerHTML = '<input class="pl-sheet-input" id="plImportInput" placeholder="粘贴歌单链接或数字 ID" autocomplete="off"><button class="pl-sheet-btn" id="plImportOk">导入</button><p class="pl-sheet-hint">支持网易云歌单链接（如 music.163.com/…/playlist?id=123456）或纯数字 ID；也支持粘贴 JSON 歌曲数组。</p>';
+      $('#plImportOk').addEventListener('click', () => doImportPlaylist());
+      $('#plImportInput').addEventListener('keydown', (e) => { if (e.key === 'Enter') doImportPlaylist(); });
+    } else if (mode === 'add') {
+      title.textContent = `加入歌单 · ${song ? song.name : ''}`;
+      const list = document.createElement('div'); list.className = 'pl-list';
+      state.playlists.forEach((pl, i) => {
+        const row = document.createElement('div'); row.className = 'pl-row';
+        const ic = document.createElement('div'); ic.className = 'pl-ic'; ic.style.background = PL_COLORS[i % PL_COLORS.length]; ic.textContent = '♬';
+        const info = document.createElement('div'); info.className = 'pl-info';
+        info.innerHTML = `<b>${esc(pl.name)}</b><span>${pl.songs.length} 首${song && pl.songs.some((x) => x.id === song.id) ? ' · 已加入' : ''}</span>`;
+        row.appendChild(ic); row.appendChild(info);
+        row.addEventListener('click', () => {
+          const ok = addSongToPlaylist(pl.id, song);
+          toast(ok ? `已加入「${pl.name}」` : '这首歌已经在歌单里了');
+          closeSheet('#plSheet'); renderPlaylists();
+        });
+        list.appendChild(row);
+      });
+      if (!state.playlists.length) {
+        const e = document.createElement('div'); e.className = 'pl-empty'; e.textContent = '还没有歌单，先新建一个吧～'; list.appendChild(e);
+      }
+      body.appendChild(list);
+      const btn = document.createElement('button'); btn.className = 'pl-sheet-btn ghost2'; btn.textContent = '＋ 新建歌单并加入';
+      btn.addEventListener('click', () => openPlaySheet('new', song));
+      body.appendChild(btn);
+    }
+    openSheet('#plSheet');
+  }
+  function mapMetingTracks(arr) {
+    return (Array.isArray(arr) ? arr : []).map((t) => ({
+      id: idFromMeting(t.url), name: t.name || '未知歌曲', artist: t.artist || '未知歌手',
+      pic: (t.pic || '').replace(/^http:/, 'https:'), duration: 0, kind: 'song',
+    })).filter((t) => t.id);
+  }
+  async function doImportPlaylist() {
+    const raw = ($('#plImportInput') && $('#plImportInput').value || '').trim();
+    if (!raw) { toast('先粘贴歌单链接或 ID'); return; }
+    const btn = $('#plImportOk');
+    btn.textContent = '导入中…'; btn.disabled = true;
+    try {
+      let name = '导入的歌单'; let tracks = [];
+      if (/^[\[{]/.test(raw)) {
+        const data = JSON.parse(raw);
+        const arr = Array.isArray(data) ? data : (data && Array.isArray(data.songs) ? data.songs : []);
+        if (data && !Array.isArray(data) && data.name) name = data.name;
+        tracks = arr.map((t) => ({
+          id: String(t.id || t.songId || ''), name: t.name || t.song || '未知歌曲',
+          artist: t.artist || t.singer || '未知歌手', pic: t.pic || t.cover || '',
+          duration: Math.round(t.duration || 0), kind: 'song',
+        })).filter((t) => t.id);
+        if (!tracks.length) throw new Error('JSON 里没找到歌曲');
+      } else {
+        const m = raw.match(/playlist[\/?#=&]+(\d+)/) || raw.match(/[?&]id=(\d+)/) || raw.match(/^(\d+)$/);
+        if (!m) throw new Error('看不出歌单 ID，直接复制整条歌单链接试试');
+        const id = m[1];
+        const arr = await meting('playlist', id);
+        tracks = mapMetingTracks(arr);
+        if (!tracks.length) throw new Error('歌单是空的或读不到');
+        name = `导入歌单 · ${id}`;
+      }
+      const pl = newPlaylist(name, tracks);
+      closeSheet('#plSheet'); renderPlaylists();
+      toast(`已导入「${pl.name}」，共 ${pl.songs.length} 首`);
+    } catch (error) {
+      toast('导入失败：' + (error.message || '网络错误'));
+    } finally {
+      const b = $('#plImportOk'); if (b) { b.textContent = '导入'; b.disabled = false; }
+    }
+  }
+
+  /* ---------- 播放 ---------- */
+  async function resolveUrlGd(id) {
+    try { const data = await gdApi({ types: 'url', source: 'netease', id, br: 320 }); return data && data.url ? data.url : ''; } catch { return ''; }
+  }
+  function urlCandidates(id) {
+    const e = encodeURIComponent(id);
+    return [
+      ...METING.map((m) => `${m}?server=netease&type=url&id=${e}`),
+      `https://music.163.com/song/media/outer/url?id=${e}.mp3`,
+    ];
+  }
+  let skipGuard = 0; // 连续自动跳过计数，避免死循环
+  async function playList(list, index, queueName = '') {
+    if (!list.length) return;
+    const i = ((index % list.length) + list.length) % list.length;
+    state.queue = list.slice(); state.index = i; state.queueName = queueName;
+    const song = state.queue[i];
+    state.lyric = []; state.lyricIndex = -1; state.lyricLoading = true;
+    pushRecent(song);
+    renderAll();
+    updatePlayerUi(song);
+    loadLyric(song);
+    const seq = ++state.loadSeq;
+    $('#miniArtist').textContent = '正在加载…';
+    state.urlTry = 0; state.gdTried = false;
+    const first = urlCandidates(song.id)[0];
+    if (!first) { toast('这首没有可播放地址'); return; }
+    const my = ++state.audioToken;
+    audio.src = first;
+    audio.load();
+    applyFxAudio();
+    resumeAudioFx();
+    try {
+      await audio.play();
+      if (seq !== state.loadSeq || my !== state.audioToken) return;
+      state.playing = true; setPlayIcon(true);
+    } catch (error) {
+      if (seq !== state.loadSeq || my !== state.audioToken) return;
+      if (error && error.name === 'NotAllowedError') { toast('点一下播放键开始播放'); state.playing = false; setPlayIcon(false); }
+      else tryNextAudioUrl(my);
+    }
+  }
+  /* token 保证「同一次尝试的 error 事件 + play() reject」只推进一次，不会把能放的源一起跳过 */
+  function tryNextAudioUrl(token) {
+    if (token !== undefined && token !== state.audioToken) return;
+    const song = state.queue[state.index];
+    if (!song) return;
+    const list = urlCandidates(song.id);
+    const trySrc = (u) => {
+      state.audioToken += 1;
+      const my = state.audioToken;
+      audio.src = u; audio.load(); applyFxAudio();
+      audio.play().catch((e) => {
+        if (my !== state.audioToken) return;
+        if (e && e.name === 'NotAllowedError') { state.playing = false; setPlayIcon(false); }
+        else tryNextAudioUrl(my);
+      });
+    };
+    state.urlTry += 1;
+    if (state.urlTry < list.length) { trySrc(list[state.urlTry]); return; }
+    if (!state.gdTried) {
+      state.gdTried = true;
+      const songId = song.id;
+      resolveUrlGd(song.id).then((u) => {
+        const cur = state.queue[state.index];
+        if (!cur || cur.id !== songId) return;
+        if (!u) { fallbackNext(); return; }
+        trySrc(u);
+      });
+      return;
+    }
+    fallbackNext();
+  }
+  function fallbackNext() {
+    if (!state.queue.length) return;
+    if (skipGuard >= state.queue.length) { skipGuard = 0; toast('这几首都放不了，可能是网络或版权限制'); return; }
+    skipGuard += 1;
+    toast('这首放不了，自动换下一首');
+    playList(state.queue, state.index + 1, state.queueName);
+  }
+  function updatePlayerUi(song) {
+    const code = song.pic ? `<img src="${esc(song.pic)}" alt="">` : esc((song.name || '♪').trim().charAt(0));
+    $('#miniCover').innerHTML = code;
+    $('#bigCover').innerHTML = code;
+    $('#playerBg').style.backgroundImage = song.pic ? `url("${song.pic}")` : '';
+    $('#miniName').textContent = song.name;
+    $('#bigName').textContent = song.name;
+    $('#bigArtist').innerHTML = `${esc(song.artist)}${song.kind === 'book' ? '<span class="tag">有声书</span>' : ''}`;
+    $('#miniArtist').textContent = song.artist;
+    $('#miniArtist').style.color = '';
+    updateProgressUi(0, song.duration || 0);
+    updateFavBtn();
+    renderLyric();
+  }
+  function setPlayIcon(isPlaying) {
+    $('#miniPlay').innerHTML = isPlaying
+      ? '<svg viewBox="0 0 24 24"><rect x="6" y="5" width="4.2" height="14" rx="1"/><rect x="13.8" y="5" width="4.2" height="14" rx="1"/></svg>'
+      : '<svg viewBox="0 0 24 24"><path d="M8 5.5v13l11-6.5z"/></svg>';
+    $('#playBig').innerHTML = isPlaying
+      ? '<svg viewBox="0 0 24 24"><rect x="6" y="5" width="4.2" height="14" rx="1"/><rect x="13.8" y="5" width="4.2" height="14" rx="1"/></svg>'
+      : '<svg viewBox="0 0 24 24"><path d="M8 5.5v13l11-6.5z"/></svg>';
+  }
+  function togglePlay() {
+    if (!state.queue.length) { if (state.home.length) { playList(state.home, 0, $('#secTitle').textContent); openPlayer(); } return; }
+    if (!audio.src) { playList(state.queue, state.index, state.queueName); return; }
+    if (audio.paused) { resumeAudioFx(); audio.play().catch(() => toast('播放失败')); } else audio.pause();
+  }
+  function nextSong() {
+    if (!state.queue.length) return;
+    if (state.playMode === 'shuffle') {
+      let n = state.index;
+      if (state.queue.length > 1) { while (n === state.index) n = Math.floor(Math.random() * state.queue.length); } else n = 0;
+      playList(state.queue, n, state.queueName); return;
+    }
+    playList(state.queue, state.index + 1, state.queueName);
+  }
+  function prevSong() { if (state.queue.length) playList(state.queue, state.index - 1, state.queueName); }
+  function cyclePlayMode() {
+    const modes = [['order', '顺序'], ['one', '单曲'], ['shuffle', '随机']];
+    const i = modes.findIndex((m) => m[0] === state.playMode);
+    const next = modes[(i + 1) % modes.length];
+    state.playMode = next[0]; store('ml.playMode', next[0]);
+    audio.loop = next[0] === 'one';
+    $('#modeBtn').textContent = next[1];
+    toast('播放模式：' + next[1]);
+  }
+
+  /* ---------- 音调 / 倍速（Web Audio：Speed 走 playbackRate 保调，变调走 AudioWorklet 粒化移调） ---------- */
+  const PITCH_WORKLET_SRC = `class LilithPitchShift extends AudioWorkletProcessor {
+  static get parameterDescriptors() {
+    return [
+      { name: 'ratio', defaultValue: 1, minValue: 0.25, maxValue: 4, automationRate: 'k-rate' },
+      { name: 'bypass', defaultValue: 1, minValue: 0, maxValue: 1, automationRate: 'k-rate' },
+    ];
+  }
+  constructor() {
+    super();
+    this.G = Math.max(512, Math.floor(sampleRate * 0.07));
+    this.half = this.G >> 1;
+    let size = 1;
+    while (size < this.G * 4) size <<= 1;
+    this.size = size;
+    this.mask = size - 1;
+    this.bufs = [];
+    this.chCount = 0;
+    this.writePos = 0;
+    this.count = 0;
+    this.bypassed = true;
+    this.grains = [{ age: this.G, read: 0 }, { age: this.G, read: 0 }];
+    this.d0 = this.G * 1.05;
+  }
+  reseed() {
+    this.count = 1;
+    this.grains[0].age = 0;
+    this.grains[0].read = this.writePos - this.d0;
+    this.grains[1].age = this.half;
+    this.grains[1].read = this.writePos - this.d0;
+  }
+  process(inputs, outputs, params) {
+    const input = inputs[0] || [];
+    const output = outputs[0] || [];
+    const frames = output.length ? output[0].length : 128;
+    const chCount = Math.max(1, output.length);
+    while (this.bufs.length < chCount) this.bufs.push(new Float32Array(this.size));
+    const G = this.G, half = this.half, mask = this.mask;
+    const ratio = params.ratio && params.ratio.length ? params.ratio[0] : 1;
+    const bypass = params.bypass && params.bypass.length ? params.bypass[0] : 1;
+    if (bypass > 0.5) {
+      this.bypassed = true;
+      for (let n = 0; n < frames; n++) {
+        const w = this.writePos & mask;
+        for (let c = 0; c < chCount; c++) {
+          const inp = input[c] || input[0];
+          const v = inp ? inp[n] : 0;
+          this.bufs[c][w] = v;
+          if (output[c]) output[c][n] = v;
+        }
+        this.writePos += 1;
+      }
+      return true;
+    }
+    if (this.bypassed) { this.bypassed = false; this.reseed(); }
+    for (let n = 0; n < frames; n++) {
+      const wp = this.writePos & mask;
+      for (let c = 0; c < chCount; c++) {
+        const inp = input[c] || input[0];
+        this.bufs[c][wp] = inp ? inp[n] : 0;
+        if (output[c]) output[c][n] = 0;
+      }
+      if ((this.count % half) === 0) {
+        let gi = 0;
+        if (this.grains[0].age < this.grains[1].age) gi = 1;
+        this.grains[gi].age = 0;
+        this.grains[gi].read = this.writePos - this.d0;
+      }
+      for (let gi = 0; gi < 2; gi++) {
+        const gr = this.grains[gi];
+        if (gr.age >= G) continue;
+        const win = 0.5 * (1 - Math.cos((2 * Math.PI * gr.age) / G));
+        const rp = gr.read;
+        const i0 = Math.floor(rp);
+        const frac = rp - i0;
+        const i1 = i0 + 1;
+        for (let c = 0; c < chCount; c++) {
+          const b = this.bufs[c];
+          const s0 = i0 >= 0 ? b[i0 & mask] : 0;
+          const s1 = i1 >= 0 ? b[i1 & mask] : 0;
+          if (output[c]) output[c][n] += (s0 + (s1 - s0) * frac) * win;
+        }
+        gr.age += 1;
+        gr.read += ratio;
+      }
+      this.writePos += 1;
+      this.count += 1;
+    }
+    return true;
+  }
+}
+registerProcessor('lilith-pitch', LilithPitchShift);
+`;
+  const fx = {
+    rate: Math.min(2, Math.max(0.5, Number(saved('ml.fxRate', 1)) || 1)),
+    pitch: Math.min(12, Math.max(-12, Math.round(Number(saved('ml.fxPitch', 0)) || 0))),
+  };
+  const audioFx = { ctx: null, source: null, pitchNode: null, ready: false, pitchOk: false, promise: null };
+  function resumeAudioFx() { if (audioFx.ctx && audioFx.ctx.state === 'suspended') audioFx.ctx.resume().catch(() => {}); }
+  function applyFxAudio() {
+    try {
+      audio.playbackRate = fx.rate;
+      audio.defaultPlaybackRate = fx.rate;
+      audio.preservesPitch = true;
+      audio.webkitPreservesPitch = true;
+    } catch {}
+    if (audioFx.pitchNode) {
+      try {
+        audioFx.pitchNode.parameters.get('ratio').value = Math.pow(2, fx.pitch / 12);
+        audioFx.pitchNode.parameters.get('bypass').value = fx.pitch === 0 ? 1 : 0;
+      } catch {}
+    }
+  }
+  function saveFx() { store('ml.fxRate', fx.rate); store('ml.fxPitch', fx.pitch); }
+  function renderFxUi() {
+    const rateEl = $('#fxRate'), pitchEl = $('#fxPitch');
+    if (!rateEl || !pitchEl) return;
+    rateEl.value = fx.rate; pitchEl.value = fx.pitch;
+    const rateTxt = fx.rate.toFixed(2).replace(/\.?0+$/, '');
+    $('#fxRateVal').textContent = rateTxt + '×';
+    $('#fxPitchVal').textContent = fx.pitch === 0 ? '原调' : (fx.pitch > 0 ? `+${fx.pitch} 半音` : `${fx.pitch} 半音`);
+    const badge = [];
+    if (fx.rate !== 1) badge.push(rateTxt + '×');
+    if (fx.pitch) badge.push((fx.pitch > 0 ? '+' : '') + fx.pitch + '调');
+    $('#fxBtn').textContent = badge.length ? `调整中 ${badge.join(' ')}` : '音调 · 倍速';
+    document.querySelectorAll('#fxRateChips button').forEach((b) => b.classList.toggle('on', Math.abs(Number(b.dataset.rate) - fx.rate) < 0.001));
+    document.querySelectorAll('#fxPitchChips button').forEach((b) => b.classList.toggle('on', Number(b.dataset.pitch) === fx.pitch));
+  }
+  function testCorsAudio(url) {
+    return new Promise((resolve) => {
+      let done = false;
+      const a = new Audio();
+      const timer = setTimeout(() => finish(false), 6000);
+      function finish(ok) {
+        if (done) return; done = true; clearTimeout(timer);
+        a.onloadedmetadata = null; a.onerror = null;
+        try { a.src = ''; } catch {}
+        resolve(ok);
+      }
+      a.crossOrigin = 'anonymous';
+      a.preload = 'metadata';
+      a.onloadedmetadata = () => finish(true);
+      a.onerror = () => finish(false);
+      a.src = url;
+    });
+  }
+  function reloadCurrentWithCors(url, t, wasPlaying) {
+    return new Promise((resolve) => {
+      state.fxReloading = true;
+      let done = false;
+      const timer = setTimeout(() => finish(), 5000);
+      function finish() {
+        if (done) return; done = true; clearTimeout(timer);
+        audio.removeEventListener('loadedmetadata', finish);
+        audio.removeEventListener('error', finish);
+        try { audio.currentTime = t || 0; } catch {}
+        applyFxAudio();
+        if (wasPlaying) audio.play().catch(() => {});
+        state.fxReloading = false;
+        resolve();
+      }
+      audio.addEventListener('loadedmetadata', finish);
+      audio.addEventListener('error', finish);
+      try { audio.src = url; audio.load(); } catch { finish(); }
+    });
+  }
+  function ensureFxGraph() {
+    if (audioFx.ready) { resumeAudioFx(); return Promise.resolve(audioFx.pitchOk); }
+    if (audioFx.promise) return audioFx.promise;
+    audioFx.promise = (async () => {
+      const AC = window.AudioContext || window.webkitAudioContext;
+      if (!AC) return false;
+      let needReload = false, srcUrl = '', savedTime = 0, wasPlaying = false;
+      if (audio.src) {
+        srcUrl = audio.src;
+        if (audio.crossOrigin !== 'anonymous') {
+          const ok = await testCorsAudio(srcUrl);
+          if (!ok) return false;
+          needReload = true;
+          savedTime = audio.currentTime || 0;
+          wasPlaying = !audio.paused;
+        }
+      }
+      let ctx, srcNode;
+      try { ctx = new AC(); } catch { return false; }
+      try { srcNode = ctx.createMediaElementSource(audio); } catch (e) { try { ctx.close(); } catch {} return false; }
+      audioFx.ctx = ctx; audioFx.source = srcNode;
+      let pitchOk = false;
+      try {
+        if (ctx.audioWorklet && window.AudioWorkletNode) {
+          const url = URL.createObjectURL(new Blob([PITCH_WORKLET_SRC], { type: 'application/javascript' }));
+          await ctx.audioWorklet.addModule(url);
+          const node = new AudioWorkletNode(ctx, 'lilith-pitch', { numberOfInputs: 1, numberOfOutputs: 1 });
+          srcNode.connect(node);
+          node.connect(ctx.destination);
+          audioFx.pitchNode = node;
+          pitchOk = true;
+        }
+      } catch (e) { pitchOk = false; audioFx.pitchNode = null; }
+      if (!pitchOk) { try { srcNode.connect(ctx.destination); } catch {} }
+      audioFx.pitchOk = pitchOk;
+      audioFx.ready = true;
+      try { audio.crossOrigin = 'anonymous'; } catch {}
+      resumeAudioFx();
+      if (pitchOk && needReload && srcUrl) await reloadCurrentWithCors(srcUrl, savedTime, wasPlaying);
+      return pitchOk;
+    })().catch(() => { audioFx.promise = null; return false; });
+    return audioFx.promise.then((r) => { if (!audioFx.ready) audioFx.promise = null; return r; });
+  }
+  function setRate(rate) {
+    fx.rate = Math.min(2, Math.max(0.5, Math.round(Number(rate) * 100) / 100));
+    applyFxAudio(); saveFx(); renderFxUi();
+  }
+  let pitchTimer = 0;
+  function setPitch(semi) {
+    semi = Math.max(-12, Math.min(12, Math.round(Number(semi) || 0)));
+    if (semi === fx.pitch) { renderFxUi(); return; }
+    if (semi === 0) { fx.pitch = 0; applyFxAudio(); saveFx(); renderFxUi(); return; }
+    ensureFxGraph().then((ok) => {
+      if (!ok) {
+        fx.pitch = 0; applyFxAudio(); saveFx(); renderFxUi();
+        toast('这个音源不支持变调（跨域被拦啦），先保持原调');
+        return;
+      }
+      fx.pitch = semi; applyFxAudio(); saveFx(); renderFxUi();
+      toast(fx.pitch > 0 ? `升调 +${fx.pitch} 半音` : `降调 ${fx.pitch} 半音`);
+    });
+  }
+  function queuePitch(semi) { clearTimeout(pitchTimer); pitchTimer = setTimeout(() => setPitch(semi), 90); }
+
+  /* ---------- 进度条 / 歌词跳转 ---------- */
+  function getPlayDur() {
+    if (isFinite(audio.duration) && audio.duration > 0) return audio.duration;
+    const song = state.queue[state.index];
+    return (song && song.duration) || 0;
+  }
+  function updateProgressUi(cur, dur) {
+    dur = dur || getPlayDur();
+    const pct = dur > 0 ? Math.max(0, Math.min(1, cur / dur)) : 0;
+    $('#progressBar').style.width = `${pct * 100}%`;
+    $('#progressThumb').style.left = `${pct * 100}%`;
+    $('#tCur').textContent = fmt(cur);
+    if (dur) $('#tDur').textContent = fmt(dur);
+  }
+  function seekTo(sec) {
+    const song = state.queue[state.index];
+    if (!song) return;
+    const dur = getPlayDur();
+    if (!audio.src || audio.readyState < 1 || !dur) { toast('还没加载好，稍等一秒'); return; }
+    const t = Math.max(0, Math.min(dur - 0.1, Number(sec) || 0));
+    try { audio.currentTime = t; } catch {}
+    state.lyricIndex = -2;
+    syncLyric(t);
+    updateProgressUi(t, dur);
+  }
+  (function progressDrag() {
+    const bar = $('#progress');
+    const tip = $('#progressTip');
+    let dragId = null, pct = 0;
+    const pctOf = (e) => { const r = bar.getBoundingClientRect(); return Math.max(0, Math.min(1, (e.clientX - r.left) / r.width)); };
+    const show = (p) => {
+      pct = p;
+      const dur = getPlayDur();
+      $('#progressBar').style.width = `${p * 100}%`;
+      $('#progressThumb').style.left = `${p * 100}%`;
+      tip.style.left = `${p * 100}%`;
+      tip.textContent = fmt(p * dur);
+      $('#tCur').textContent = fmt(p * dur);
+    };
+    bar.addEventListener('pointerdown', (e) => {
+      if (dragId !== null) return;
+      dragId = e.pointerId;
+      state.seeking = true;
+      bar.classList.add('dragging');
+      try { bar.setPointerCapture(dragId); } catch {}
+      show(pctOf(e));
+      e.preventDefault();
+    });
+    bar.addEventListener('pointermove', (e) => { if (dragId === null || e.pointerId !== dragId) return; show(pctOf(e)); });
+    const finish = (e, commit) => {
+      if (dragId === null || (e && e.pointerId !== dragId)) return;
+      const d = getPlayDur();
+      dragId = null;
+      state.seeking = false;
+      bar.classList.remove('dragging');
+      if (commit) { seekTo(pct * d); }
+      else { updateProgressUi(audio.currentTime || 0, d); }
+    };
+    bar.addEventListener('pointerup', (e) => finish(e, true));
+    bar.addEventListener('pointercancel', (e) => finish(e, false));
+  })();
+
+  /* ---------- 播放设置弹层 ---------- */
+  $('#fxBtn').addEventListener('click', () => { renderFxUi(); openSheet('#fxSheet'); });
+  $('#fxClose').addEventListener('click', () => closeSheet('#fxSheet'));
+  $('#fxRate').addEventListener('input', (e) => setRate(e.target.value));
+  $('#fxPitch').addEventListener('input', (e) => queuePitch(e.target.value));
+  document.querySelectorAll('#fxRateChips button').forEach((b) => b.addEventListener('click', () => setRate(b.dataset.rate)));
+  document.querySelectorAll('#fxPitchChips button').forEach((b) => b.addEventListener('click', () => {
+    $('#fxPitch').value = b.dataset.pitch;
+    clearTimeout(pitchTimer);
+    setPitch(b.dataset.pitch);
+  }));
+  $('#fxReset').addEventListener('click', () => {
+    clearTimeout(pitchTimer);
+    setRate(1);
+    setPitch(0);
+    toast('已恢复 1.0× 原调');
+  });
+
+  /* ---------- 歌词 / 听书文稿 ---------- */
+  function parseLrc(text) {
+    if (!text) return [];
+    const out = []; const re = /\[(\d{1,2}):(\d{1,2})(?:[.:](\d{1,3}))?\]/g;
+    for (const raw of text.split('\n')) {
+      const body = raw.replace(re, '').trim();
+      if (!body) continue;
+      let m; re.lastIndex = 0;
+      while ((m = re.exec(raw))) {
+        const frac = m[3] ? (m[3].length === 3 ? +m[3] : m[3].length === 2 ? +m[3] * 10 : +m[3] * 100) : 0;
+        out.push({ time: (+m[1]) * 60 + (+m[2]) + frac / 1000, text: body });
+      }
+    }
+    out.sort((a, b) => a.time - b.time);
+    return out;
+  }
+  /* 听书文稿：按段落长度把文字铺到整集时长上，像歌词一样滚动高亮 */
+  function buildBookTimeline(text, duration) {
+    const paras = String(text || '').replace(/\r/g, '').split(/\n+/).map((x) => x.trim()).filter(Boolean);
+    if (!paras.length) return [];
+    const total = Math.max(60, duration || 600);
+    const weights = paras.map((x) => Math.min(120, Math.max(8, x.length)));
+    const sum = weights.reduce((a, b) => a + b, 0);
+    let acc = 0;
+    return paras.map((x, i) => {
+      const t = (acc / sum) * total;
+      acc += weights[i];
+      return { time: t, text: x };
+    });
+  }
+  async function loadLyric(song) {
+    if (!song || !song.id) { state.lyric = []; state.lyricLoading = false; renderLyric(); return; }
+    const id = song.id;
+    state.lyric = []; state.lyricIndex = -1; state.lyricLoading = true;
+    renderLyric();
+    if (song.kind === 'book') {
+      let lines = [];
+      if (song.desc && song.desc.trim()) lines = buildBookTimeline(song.desc, song.duration);
+      if (!lines.length) { try { lines = parseLrc(await meting('lrc', id)); } catch {} }
+      const cur = state.queue[state.index];
+      if (!cur || cur.id !== id) return;
+      state.lyric = lines; state.lyricLoading = false; state.lyricIndex = -1;
+      renderLyric(); return;
+    }
+    try {
+      state.lyric = parseLrc(await meting('lrc', id));
+    } catch {
+      try { const data = await gdApi({ types: 'lyric', source: 'netease', id }); state.lyric = parseLrc(data && data.lyric); } catch { state.lyric = []; }
+    }
+    const cur = state.queue[state.index];
+    if (!cur || cur.id !== id) return;
+    state.lyricLoading = false; state.lyricIndex = -1;
+    renderLyric();
+  }
+  let lyricHoldUntil = 0;
+  let lyricProgScrollUntil = 0;
+  let lyricSig = '';
+  function lyricScrollTo(el, smooth) {
+    const box = $('#lyrics');
+    if (!el) return;
+    const r = el.getBoundingClientRect();
+    const b = box.getBoundingClientRect();
+    const top = box.scrollTop + (r.top - b.top) - (b.height - r.height) / 2;
+    lyricProgScrollUntil = Date.now() + 1100;
+    try { box.scrollTo({ top: Math.max(0, top), behavior: smooth ? 'smooth' : 'auto' }); } catch { box.scrollTop = Math.max(0, top); }
+  }
+  function renderLyric() {
+    const box = $('#lyrics');
+    const song = state.queue[state.index];
+    const isBook = !!(song && song.kind === 'book');
+    box.classList.toggle('book', isBook);
+    if (state.lyricLoading) {
+      lyricSig = '';
+      box.innerHTML = '<div class="lyrics-inner"><div class="ly">' + (isBook ? '文稿加载中…' : '歌词加载中…') + '</div></div>';
+      return;
+    }
+    if (!state.lyric.length) {
+      lyricSig = '';
+      const msg = song ? (isBook ? '本集暂无文字' : '纯音乐，请欣赏') : '点一首歌，歌词会自己出来';
+      box.innerHTML = '<div class="lyrics-inner"><div class="ly cur solo">' + esc(msg) + '</div></div>';
+      return;
+    }
+    const sig = (song ? song.id : '') + '|' + state.lyric.length + '|' + state.lyric[0].text + '|' + state.lyric[state.lyric.length - 1].text;
+    if (sig !== lyricSig) {
+      lyricSig = sig;
+      const inner = document.createElement('div');
+      inner.className = 'lyrics-inner';
+      state.lyric.forEach((line, i) => {
+        const d = document.createElement('div');
+        d.className = 'ly';
+        d.dataset.i = String(i);
+        const t = document.createElement('span');
+        t.className = 'ly-t';
+        t.textContent = fmt(line.time);
+        const s = document.createElement('span');
+        s.className = 'ly-s';
+        s.textContent = line.text;
+        d.appendChild(t); d.appendChild(s);
+        inner.appendChild(d);
+      });
+      box.innerHTML = '';
+      box.appendChild(inner);
+      box.scrollTop = 0;
+      lyricHoldUntil = 0;
+    }
+    const items = box.querySelectorAll('.ly');
+    items.forEach((el, i) => el.classList.toggle('cur', i === state.lyricIndex));
+    const curEl = state.lyricIndex >= 0 ? items[state.lyricIndex] : null;
+    if (curEl && Date.now() >= lyricHoldUntil) {
+      requestAnimationFrame(() => { if (Date.now() >= lyricHoldUntil) lyricScrollTo(curEl, true); });
+    }
+  }
+  function syncLyric(time) {
+    if (!state.lyric.length) return;
+    let idx = -1;
+    for (let i = 0; i < state.lyric.length; i += 1) { if (state.lyric[i].time <= time + 0.15) idx = i; else break; }
+    if (idx !== state.lyricIndex && idx >= 0) {
+      state.lyricIndex = idx; renderLyric();
+      const line = state.lyric[idx].text;
+      $('#miniArtist').textContent = line;
+    }
+  }
+  /* 歌词区：手指可自由上下滑；停手几秒后自动回中；点某一句跳到那句的时间 */
+  (function lyricInteractions() {
+    const box = $('#lyrics');
+    let down = null;
+    box.addEventListener('scroll', () => {
+      if (Date.now() < lyricProgScrollUntil) return;
+      lyricHoldUntil = Math.max(lyricHoldUntil, Date.now() + 4000);
+    }, { passive: true });
+    box.addEventListener('wheel', () => { lyricHoldUntil = Date.now() + 4000; }, { passive: true });
+    box.addEventListener('pointerdown', (e) => {
+      if (!e.target.closest || !e.target.closest('.ly')) return;
+      down = { x: e.clientX, y: e.clientY, t: Date.now() };
+      lyricHoldUntil = Date.now() + 6000;
+    });
+    box.addEventListener('pointerup', (e) => {
+      if (!down) return;
+      const d = down; down = null;
+      if (Math.abs(e.clientX - d.x) + Math.abs(e.clientY - d.y) > 10 || Date.now() - d.t > 600) return;
+      const line = e.target.closest ? e.target.closest('.ly') : null;
+      if (!line || line.dataset.i === undefined) return;
+      const item = state.lyric[+line.dataset.i];
+      if (!item) return;
+      lyricHoldUntil = 0;
+      seekTo(item.time);
+      toast('已跳到 ' + fmt(item.time));
+    });
+    box.addEventListener('pointercancel', () => { down = null; });
+  })();
+
+  /* ---------- 音频事件 ---------- */
+  audio.addEventListener('timeupdate', () => {
+    const dur = audio.duration || (state.queue[state.index] && state.queue[state.index].duration) || 0;
+    const cur = audio.currentTime || 0;
+    if (!state.seeking) updateProgressUi(cur, dur);
+    if (dur) $('#tDur').textContent = fmt(dur);
+    syncLyric(cur);
+  });
+  audio.addEventListener('playing', () => {
+    resumeAudioFx();
+    state.playing = true; setPlayIcon(true); skipGuard = 0;
+    const song = state.queue[state.index];
+    if (!song) return;
+    if (song.kind === 'book') {
+      $('#miniArtist').textContent = state.lyric.length ? state.lyric[Math.max(0, state.lyricIndex)].text : `${song.artist} · 有声书`;
+    } else if (state.lyric.length) {
+      $('#miniArtist').textContent = state.lyric[Math.max(0, state.lyricIndex)].text;
+    } else {
+      $('#miniArtist').textContent = '正在播放 · 歌词自动加载';
+    }
+  });
+  audio.addEventListener('play', () => { state.playing = true; setPlayIcon(true); });
+  audio.addEventListener('pause', () => { state.playing = false; setPlayIcon(false); });
+  audio.addEventListener('ended', () => { if (state.playMode === 'one') { audio.currentTime = 0; audio.play().catch(() => {}); } else nextSong(); });
+  audio.addEventListener('error', () => { if (state.fxReloading) return; if (audio.src) tryNextAudioUrl(state.audioToken); });
+  audio.addEventListener('loadedmetadata', () => { applyFxAudio(); });
+
+  /* ---------- 弹层 ---------- */
+  const openSheet = (id) => $(id).classList.add('on');
+  const closeSheet = (id) => $(id).classList.remove('on');
+  function openPlayer() { $('#player').classList.add('on'); }
+  function closePlayer() { $('#player').classList.remove('on'); }
+  function renderQueue() {
+    const box = $('#queueList'); box.innerHTML = '';
+    $('#queueTitle').textContent = `播放队列 · ${state.queue.length}`;
+    state.queue.forEach((song, i) => {
+      const row = document.createElement('div'); row.className = 'queue-row' + (i === state.index ? ' on' : '');
+      row.appendChild(coverEl(song, 'cover'));
+      const meta = document.createElement('div'); meta.className = 'meta';
+      const nm = document.createElement('div'); nm.className = 'name'; nm.innerHTML = `<span class="txt">${esc(song.name)}</span>`;
+      const ar = document.createElement('div'); ar.className = 'artist'; ar.textContent = song.artist;
+      meta.appendChild(nm); meta.appendChild(ar); row.appendChild(meta);
+      row.addEventListener('click', () => { playList(state.queue, i, state.queueName); closeSheet('#queueSheet'); });
+      box.appendChild(row);
+    });
+  }
+
+  /* ---------- 事件 ---------- */
+  document.querySelectorAll('.nav button').forEach((b) => b.addEventListener('click', () => switchView(b.dataset.nav)));
+  document.querySelectorAll('.tab').forEach((t) => t.addEventListener('click', () => switchTab(t.dataset.tab)));
+  $('#avatarBtn').addEventListener('click', () => switchView('mine'));
+
+  $('#topSearchBox').addEventListener('click', openSearch);
+  $('#searchBack').addEventListener('click', closeSearch);
+  $('#searchBtn').addEventListener('click', doSearch);
+  $('#searchInput').addEventListener('keydown', (e) => { if (e.key === 'Enter') doSearch(); });
+
+  $('#heroDaily').addEventListener('click', () => { switchTab('reco'); loadChart(state.chartIndex + 1); });
+  $('#heroHot').addEventListener('click', () => { switchTab('reco'); loadChart(0); });
+  $('#heroLike').addEventListener('click', openSearch);
+  $('#secMore').addEventListener('click', () => loadChart(state.chartIndex + 1));
+
+  $('#bookSearchBtn').addEventListener('click', () => loadBooks($('#bookInput').value.trim() || BOOK_DEFAULT));
+  $('#bookInput').addEventListener('keydown', (e) => { if (e.key === 'Enter') loadBooks($('#bookInput').value.trim() || BOOK_DEFAULT); });
+  $('#episodeBack').addEventListener('click', () => {
+    $('#episodeWrap').style.display = 'none'; $('#bookGrid').style.display = '';
+    $('#bookStatus').textContent = `共 ${state.books.length} 个电台 · 点一个收听`;
+  });
+
+  $('#newPlaylistBtn').addEventListener('click', () => openPlaySheet('new'));
+  $('#importPlaylistBtn').addEventListener('click', () => openPlaySheet('import'));
+  $('#plSheetClose').addEventListener('click', () => closeSheet('#plSheet'));
+  $('#plSheet').addEventListener('click', (e) => { if (e.target.id === 'plSheet') closeSheet('#plSheet'); });
+  $('#plBack').addEventListener('click', () => { $('#plView').classList.remove('on'); renderPlaylists(); });
+  $('#plPlayAll').addEventListener('click', () => {
+    const pl = state.playlists.find((x) => x.id === state.viewPl);
+    if (!pl || !pl.songs.length) { toast('歌单还是空的'); return; }
+    playList(pl.songs, 0, pl.name); openPlayer();
+  });
+  $('#plDel').addEventListener('click', () => {
+    const pl = state.playlists.find((x) => x.id === state.viewPl); if (!pl) return;
+    if (!confirm(`删除歌单「${pl.name}」？`)) return;
+    state.playlists = state.playlists.filter((x) => x.id !== pl.id); savePlaylists();
+    $('#plView').classList.remove('on'); renderPlaylists(); toast('歌单已删除');
+  });
+
+  $('#mini').addEventListener('click', (e) => { if (e.target.closest('.iconbtn')) return; if (!state.queue.length) { toast('先点一首歌'); return; } openPlayer(); });
+  $('#playerClose').addEventListener('click', closePlayer);
+  $('#miniPlay').addEventListener('click', togglePlay);
+  $('#miniNext').addEventListener('click', nextSong);
+  $('#playBig').addEventListener('click', togglePlay);
+  $('#nextBtn').addEventListener('click', nextSong);
+  $('#prevBtn').addEventListener('click', prevSong);
+  $('#modeBtn').addEventListener('click', cyclePlayMode);
+  $('#modeBtn').textContent = ({ order: '顺序', one: '单曲', shuffle: '随机' })[state.playMode] || '顺序';
+  audio.loop = state.playMode === 'one';
+  $('#queueBtn').addEventListener('click', () => { renderQueue(); openSheet('#queueSheet'); });
+  $('#queueClose').addEventListener('click', () => closeSheet('#queueSheet'));
+
+  $('#favBtn').addEventListener('click', () => {
+    const song = state.queue[state.index];
+    if (!song) { toast('先点一首歌'); return; }
+    toggleFav(song);
+    toast(isFav(song.id) ? '已加到我喜欢' : '已取消喜欢');
+  });
+  $('#downloadBtn').addEventListener('click', async () => {
+    const song = state.queue[state.index];
+    if (!song) { toast('先点一首歌'); return; }
+    toast('开始下载：' + song.name);
+    try {
+      let url = '';
+      for (const u of urlCandidates(song.id)) {
+        try { const r = await fetchWithTimeout(u, {}, 12000); if (r.ok) { const b = await r.blob(); if (b.size > 2000) { url = u; window.__dlBlob = b; break; } } } catch {}
+      }
+      if (!url && !window.__dlBlob) throw new Error('没有可下载地址');
+      const blob = window.__dlBlob || await (await fetch(url)).blob(); window.__dlBlob = null;
+      const a = document.createElement('a');
+      a.href = URL.createObjectURL(blob);
+      a.download = `${song.name} - ${song.artist}.mp3`.replace(/[\\/:*?"<>|]/g, '_');
+      document.body.appendChild(a); a.click(); a.remove();
+      setTimeout(() => URL.revokeObjectURL(a.href), 4000);
+      toast('已保存到下载目录');
+    } catch (error) { toast('下载失败：' + (error.message || '可能被版权保护')); }
+  });
+
+  /* ---------- 网易云扫码登录 ---------- */
+  let loginState = saved("ml.login", null);
+  let qrKey = '', qrSeq = 0, qrTimer = 0;
+  function updateLoginUi() {
+    const on = !!(loginState && loginState.name);
+    const btn = $('#mineLoginBtn');
+    if (btn) btn.textContent = on ? '已登录' : '登录';
+    const name = $('#mineName'), sub = $('#mineSub');
+    if (name) name.textContent = on ? loginState.name : '未登录';
+    if (sub) sub.textContent = on ? '已登录网易云音乐' : '登录后同步收藏和歌单';
+  }
+  function qrDraw(text) {
+    const canvas = $('#qrCanvas'); if (!canvas) return;
+    const ctx = canvas.getContext('2d');
+    try {
+      const qr = qrcode(0, 'M'); qr.addData(text); qr.make();
+      const n = qr.getModuleCount(), pad = 3, size = canvas.width, cell = Math.floor(size / (n + pad * 2));
+      const off = Math.floor((size - cell * n) / 2);
+      ctx.fillStyle = '#fff'; ctx.fillRect(0, 0, size, size);
+      ctx.fillStyle = '#17161f';
+      for (let r = 0; r < n; r++) for (let c = 0; c < n; c++) if (qr.isDark(r, c)) ctx.fillRect(off + c * cell, off + r * cell, cell, cell);
+      return true;
+    } catch (e) { return false; }
+  }
+  function qrSetMask(text) {
+    const m = $('#qrMask'); if (!m) return;
+    if (text) { m.textContent = text; m.classList.remove('hide'); } else m.classList.add('hide');
+  }
+  function qrStop() { clearTimeout(qrTimer); qrTimer = 0; }
+  async function qrStart() {
+    qrStop(); qrSeq++; const seq = qrSeq; qrKey = '';
+    qrSetMask('正在获取二维码…'); $('#qrStatus').textContent = '正在获取二维码…';
+    try {
+      const res = await fetchWithTimeout('https://music.163.com/api/login/qrcode/unikey?type=1', {}, 10000);
+      const data = await res.json();
+      if (seq !== qrSeq) return;
+      if (!data || !data.unikey) throw new Error('no unikey');
+      qrKey = data.unikey;
+      if (!qrDraw('https://music.163.com/login?codekey=' + qrKey)) throw new Error('qr draw');
+      qrSetMask(''); $('#qrStatus').textContent = '等待扫码…';
+      qrPoll(seq);
+    } catch (e) {
+      if (seq !== qrSeq) return;
+      qrSetMask('二维码获取失败，点下方按钮重试'); $('#qrStatus').textContent = '请检查网络后刷新二维码';
+    }
+  }
+  function qrPoll(seq) {
+    qrStop();
+    qrTimer = setTimeout(async () => {
+      if (seq !== qrSeq || !qrKey) return;
+      try {
+        const res = await fetchWithTimeout('https://music.163.com/api/login/qrcode/client/login?key=' + encodeURIComponent(qrKey) + '&type=1', {}, 10000);
+        const data = await res.json();
+        if (seq !== qrSeq) return;
+        const code = Number(data && data.code);
+        if (code === 800) { qrSetMask('二维码已过期，请刷新'); $('#qrStatus').textContent = '二维码已过期'; return; }
+        if (code === 802) { qrSetMask(''); $('#qrStatus').textContent = '已扫码，请在手机上确认登录…'; qrPoll(seq); return; }
+        if (code === 803) {
+          const profile = data.profile || (data.nickname ? { nickname: data.nickname } : {});
+          loginState = { name: profile.nickname || '网易云用户', at: Date.now() };
+          store('ml.login', loginState);
+          updateLoginUi(); qrSetMask('已登录'); $('#qrStatus').textContent = '登录成功';
+          toast('登录成功，欢迎回来～');
+          setTimeout(() => { if (seq === qrSeq) closeSheet('#loginSheet'); }, 900);
+          return;
+        }
+        $('#qrStatus').textContent = '等待扫码…'; qrPoll(seq);
+      } catch (e) { if (seq === qrSeq) qrPoll(seq); }
+    }, 2000);
+  }
+  $('#mineLoginBtn').addEventListener('click', () => { openSheet('#loginSheet'); setTimeout(qrStart, 120); });
+  $('#qrRefresh').addEventListener('click', qrStart);
+  $('#loginSheetClose').addEventListener('click', () => { qrStop(); closeSheet('#loginSheet'); });
+  $('#loginSheet').addEventListener('click', (e) => { if (e.target.id === 'loginSheet') { qrStop(); closeSheet('#loginSheet'); } });
+  $('#queueSheet').addEventListener('click', (e) => { if (e.target.id === 'queueSheet') closeSheet('#queueSheet'); });
+  $('#openLoginBtn').addEventListener('click', () => { closePlayer(); switchView('mine'); if (!(loginState && loginState.name)) { openSheet('#loginSheet'); setTimeout(qrStart, 120); } });
+
+  /* 测试锚点 */
+  if (location.hash === '#demo') {
+    const demo = { id: '3462903358', name: '成全', artist: '江辰', pic: '', duration: 213, kind: 'song' };
+    state.queue = [demo]; state.index = 0;
+    updatePlayerUi(demo);
+    state.lyric = parseLrc('[00:00.00]作词 : 江辰\n[00:01.00]作曲 : 江辰\n[00:09.13]快到下一个冬天\n[00:11.45]现在你在谁身边\n[00:13.76]忘记有多长时间 断掉连线\n[00:18.00]我还在原地等你出现').map((l, i) => ({ time: i * 4 + 4, text: l.text }));
+    state.lyricIndex = 2; state.lyricLoading = false;
+    renderLyric();
+    $('#miniName').textContent = demo.name; $('#miniArtist').textContent = state.lyric[2].text;
+    openPlayer();
+  }
+  if (location.hash === '#search') openSearch();
+  if (location.hash === '#books') switchView('books');
+  if (location.hash === '#login') { switchView('mine'); openSheet('#loginSheet'); }
+
+  updateLoginUi();
+  applyFxAudio();
+  renderFxUi();
+  if (fx.pitch !== 0) ensureFxGraph();
+  loadChart(0);
+  loadChartsInfo();
+  renderAll();
+  renderMine();
+  renderPlaylists();
+})();
+</script>
+</body>
+</html>

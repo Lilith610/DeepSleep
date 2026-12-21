@@ -18,7 +18,10 @@ if [ "${SKIP_WEB:-0}" != "1" ]; then
     mkdir -p android/app/src/main/assets/www
     cp standalone/DeepSleep.html android/app/src/main/assets/www/index.html
     cp dist/logo.svg android/app/src/main/assets/www/logo.svg
-    cp -r dist/live2d android/app/src/main/assets/www/live2d )
+    cp -r dist/live2d android/app/src/main/assets/www/live2d
+    # 原生音乐播放器页面（MusicActivity 从 assets/www 加载），别被上面的清理吃掉
+    cp public/music.html android/app/src/main/assets/www/music.html
+    cp public/qrcode.min.js android/app/src/main/assets/www/qrcode.min.js )
 fi
 
 # 2) 编译 APK
