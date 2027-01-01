@@ -12,7 +12,7 @@
 </div>
 
 
-## 📥 直接下载安装
+## <img src="docs/icons/download.svg" width="22" height="22" alt="" /> 直接下载安装
 
 [![下载 APK](https://img.shields.io/badge/下载-APK%20v1.5.1-4d6bfe?style=for-the-badge&logo=android)](https://github.com/Lilith610/DeepSleep/releases/download/v1.5.1/DeepSleep-1.5.1.apk)
 
