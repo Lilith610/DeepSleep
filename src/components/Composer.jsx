@@ -21,6 +21,7 @@ import { useClickOutside } from '../lib/hooks.js'
 import { hasNativeBridge, hasSystemSpeech, onNativeEvent, setVoiceConfig, startVoiceInput, stopVoiceInput } from '../lib/native.js'
 import { VOICE_DEFAULT, loadVoiceConfig, saveVoiceConfig, voiceEndpoint } from '../lib/storage.js'
 import { cn } from '../lib/utils.js'
+import { FREE_MODEL } from '../lib/freeapi.js'
 import { fileExtension, isPlainTextUpload, validateFileForDeepSeek } from '../lib/api.js'
 import { useI18n } from '../i18n/I18nContext.jsx'
 import '../app-composer.css'
@@ -57,9 +58,13 @@ export default function Composer({
   model = 'deepseek-flash',
   onModelChange,
   tokenTotals,
+  freeQuota = null,
+  apiModel = 'deepseek-flash',
+  customModel = '',
 }) {
   const { t } = useI18n()
   const [draft, setDraft] = useState('')
+  const [lastApiModel, setLastApiModel] = useState(apiModel)
   const [deepThink, setDeepThink] = useState(false)
   const [webSearch, setWebSearch] = useState(false)
   const [attachOpen, setAttachOpen] = useState(false)
@@ -341,8 +346,14 @@ export default function Composer({
       notify?.('已附加文件，文件解析需要使用 Flash', 'info')
       return
     }
+    if (next !== FREE_MODEL) setLastApiModel(next)
     onModelChange?.(next)
   }
+
+  const freeMode = model === FREE_MODEL
+  const apiActive = !freeMode
+  const quotaLeft = Number(freeQuota?.remaining)
+  const showQuota = freeMode && Number.isFinite(quotaLeft) && quotaLeft <= 5
 
   return (
     <div className={cn('composer-dock', focused && 'is-focused')} ref={rootRef}>
@@ -465,6 +476,15 @@ export default function Composer({
               </div>
             )}
 
+            {showQuota && (
+              <div className="free-quota-hint" role="status">
+                <span className="free-quota-dot" />
+                {quotaLeft > 0
+                  ? t('今日免费额度剩 {n} 次', { n: quotaLeft })
+                  : t('今日免费额度已用完')}
+              </div>
+            )}
+
             <textarea
               ref={textareaRef}
               className="composer-textarea"
@@ -480,26 +500,57 @@ export default function Composer({
 
             <div className="composer-footer">
               <div className="composer-tools">
-                <div className={cn('model-seg', attachments.length > 0 && 'is-file-mode')} role="group" aria-label="切换模型">
-                  <span className={cn('model-seg-thumb', model === 'deepseek-v4-pro' && 'is-pro')} aria-hidden="true" />
+                <div className="model-seg is-mode" role="group" aria-label={t('免费 / API')}>
+                  <span className={cn('model-seg-thumb', apiActive && 'is-pro')} aria-hidden="true" />
                   <button
                     type="button"
-                    className={cn(model === 'deepseek-flash' && 'is-active')}
-                    onClick={() => chooseModel('deepseek-flash')}
-                    title={`${t('DeepSeek Flash')} · ${t('支持文件解析')}`}
+                    className={cn(freeMode && 'is-active')}
+                    onClick={() => chooseModel(FREE_MODEL)}
+                    title={t('免费体验：每天 20 次，走公共接口池')}
                   >
-                    Flash
+                    Free
                   </button>
                   <button
                     type="button"
-                    className={cn(model === 'deepseek-v4-pro' && 'is-active')}
-                    onClick={() => chooseModel('deepseek-v4-pro')}
-                    title={`${t('DeepSeek V4 Pro')} · ${t('复杂推理与写作')}`}
+                    className={cn(apiActive && 'is-active')}
+                    onClick={() => chooseModel(lastApiModel)}
+                    title={t('使用自己的 API Key，不限次数')}
                   >
-                    V4
+                    API
                   </button>
                 </div>
-                <button
+                {apiActive && (
+                  <div className={cn('model-seg is-sub', attachments.length > 0 && 'is-file-mode')} role="group" aria-label="切换模型">
+                    <span className={cn('model-seg-thumb', model === 'deepseek-v4-pro' && 'is-pro')} aria-hidden="true" />
+                    <button
+                      type="button"
+                      className={cn(model === 'deepseek-flash' && 'is-active')}
+                      onClick={() => chooseModel('deepseek-flash')}
+                      title={`${t('DeepSeek Flash')} · ${t('支持文件解析')}`}
+                    >
+                      Flash
+                    </button>
+                    <button
+                      type="button"
+                      className={cn(model === 'deepseek-v4-pro' && 'is-active')}
+                      onClick={() => chooseModel('deepseek-v4-pro')}
+                      title={`${t('DeepSeek V4 Pro')} · ${t('复杂推理与写作')}`}
+                    >
+                      V4
+                    </button>
+                    {customModel && (
+                      <button
+                        type="button"
+                        className={cn(model === 'custom' && 'is-active')}
+                        onClick={() => chooseModel('custom')}
+                        title={`${customModel} · ${t('自定义 / 本地模型')}`}
+                      >
+                        {t('自定义')}
+                      </button>
+                    )}
+                  </div>
+                )}
+                {!freeMode && <button
                   type="button"
                   className={cn('tool-pill', deepThink && 'is-active')}
                   aria-pressed={deepThink}
@@ -508,8 +559,8 @@ export default function Composer({
                 >
                   <ThinkIcon size={12} />
                   <span className="tool-pill-label">{t('深度思考')}</span>
-                </button>
-                <button
+                </button>}
+                {!freeMode && <button
                   type="button"
                   className={cn('tool-pill', webSearch && 'is-active')}
                   aria-pressed={webSearch}
@@ -518,7 +569,7 @@ export default function Composer({
                 >
                   <Globe2 size={12} strokeWidth={1.7} />
                   <span className="tool-pill-label">{t('联网搜索')}</span>
-                </button>
+                </button>}
               </div>
 
               <div className="composer-right">
@@ -572,7 +623,9 @@ export default function Composer({
           <span style={{ width: `${Math.min(100, ((tokenTotals?.context || 0) / 131072) * 100)}%` }} />
         </div>
         <div className="composer-note">
-          <span>{t('回答由 AI 生成，仅供参考')}</span>
+          {freeMode
+            ? <span>{t('公益节点存在延迟和隐私风险，重要对话请使用自有 API Key')}</span>
+            : <span>{t('回答由 AI 生成，仅供参考')}</span>}
         </div>
 
         <input

@@ -24,11 +24,22 @@ export function safeWorkPath(path, fallback = 'untitled.txt') {
   return cleaned || fallback
 }
 
-/** 把一组 dsh-file 产物写入私目录；返回写入结果列表。 */
-export function saveWorkFiles(files = []) {
+/** 当前工作区里的子目录（一个新的小工作区 / 已有工作区）。 */
+export function listWorkspaceFolders() {
+  const result = listWorkspace()
+  return (result.files || [])
+    .filter((item) => item.isDir)
+    .map((item) => item.name)
+    .filter(Boolean)
+}
+
+/** 把一组 dsh-file 产物写入指定工作区；返回写入结果列表。 */
+export function saveWorkFiles(files = [], folder = '') {
+  const prefix = safeWorkPath(folder || '', '').replace(/\/+$/, '')
   const results = []
   for (const file of files) {
-    const path = safeWorkPath(file.path || file.name)
+    const rawPath = safeWorkPath(file.path || file.name)
+    const path = prefix ? `${prefix}/${rawPath}` : rawPath
     if (hasNativeBridge()) {
       const result = writeAppFile(path, file.content || '')
       results.push({ path, ok: Boolean(result?.ok), error: result?.error })

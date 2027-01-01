@@ -1,0 +1,90 @@
+<?xml version="1.0" encoding="utf-8"?>
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:layout_width="match_parent"
+    android:layout_height="wrap_content"
+    android:orientation="vertical"
+    android:paddingLeft="14dp"
+    android:paddingRight="14dp"
+    android:paddingTop="10dp"
+    android:paddingBottom="10dp"
+    android:background="#F217141F">
+
+    <TextView
+        android:id="@+id/plTitle"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:text="播放列表"
+        android:textColor="#FFFFFFFF"
+        android:textSize="13sp"
+        android:textStyle="bold"
+        android:paddingBottom="6dp" />
+
+    <TextView
+        android:id="@+id/plRow1"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:paddingTop="7dp"
+        android:paddingBottom="7dp"
+        android:singleLine="true"
+        android:ellipsize="end"
+        android:textSize="12.5sp"
+        android:textColor="#D9FFFFFF" />
+    <TextView
+        android:id="@+id/plRow2"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:paddingTop="7dp"
+        android:paddingBottom="7dp"
+        android:singleLine="true"
+        android:ellipsize="end"
+        android:textSize="12.5sp"
+        android:textColor="#D9FFFFFF" />
+    <TextView
+        android:id="@+id/plRow3"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:paddingTop="7dp"
+        android:paddingBottom="7dp"
+        android:singleLine="true"
+        android:ellipsize="end"
+        android:textSize="12.5sp"
+        android:textColor="#D9FFFFFF" />
+    <TextView
+        android:id="@+id/plRow4"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:paddingTop="7dp"
+        android:paddingBottom="7dp"
+        android:singleLine="true"
+        android:ellipsize="end"
+        android:textSize="12.5sp"
+        android:textColor="#D9FFFFFF" />
+    <TextView
+        android:id="@+id/plRow5"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:paddingTop="7dp"
+        android:paddingBottom="7dp"
+        android:singleLine="true"
+        android:ellipsize="end"
+        android:textSize="12.5sp"
+        android:textColor="#D9FFFFFF" />
+    <TextView
+        android:id="@+id/plRow6"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:paddingTop="7dp"
+        android:paddingBottom="7dp"
+        android:singleLine="true"
+        android:ellipsize="end"
+        android:textSize="12.5sp"
+        android:textColor="#D9FFFFFF" />
+
+    <TextView
+        android:id="@+id/plMore"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:paddingTop="6dp"
+        android:textSize="10.5sp"
+        android:textColor="#99FFFFFF" />
+</LinearLayout>

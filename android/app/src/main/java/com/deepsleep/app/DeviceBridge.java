@@ -20,6 +20,8 @@ import androidx.core.content.ContextCompat;
 import org.json.JSONArray;
 import org.json.JSONObject;
 
+import com.deepsleep.app.core.Store;
+
 import java.io.BufferedReader;
 import java.lang.reflect.Method;
 import java.io.InputStream;
@@ -726,6 +728,172 @@ public class DeviceBridge {
         } catch (Exception error) {
             return "{\"installed\":false,\"running\":false,\"granted\":false}";
         }
+    }
+
+    /** 打开原生音乐播放器（Kotlin + 液态玻璃）。 */
+    /** 工作模式进度：true 显示灵动岛，false 收起（音乐播放时自动恢复音乐岛）。 */
+    @JavascriptInterface
+    public void setIslandWork(final boolean active, final String text) {
+        activity.runOnUiThread(() -> {
+            try {
+                MusicOverlay island = MusicOverlay.get(activity);
+                if (active && Store.INSTANCE.getIslandEnabled()) {
+                    island.showWork(text == null ? "DeepSleep 工作中…" : text);
+                } else {
+                    island.hideWork();
+                }
+            } catch (Throwable ignored) {
+                // ignore
+            }
+        });
+    }
+
+    @JavascriptInterface
+    public void openQqBot() {
+        try {
+            Intent intent = new Intent(activity, com.deepsleep.app.qqofficial.QqOfficialActivity.class);
+            activity.startActivity(intent);
+        } catch (Throwable error) {
+            activity.toastOnUi("QQ 官方机器人面板打不开：" + error.getMessage());
+        }
+    }
+
+    @JavascriptInterface
+    public void openMusicPlayer() {
+        try {
+            Intent intent = new Intent(activity, MusicActivity.class);
+            activity.startActivity(intent);
+        } catch (Throwable error) {
+            activity.toastOnUi("音乐播放器打不开：" + error.getMessage());
+        }
+    }
+
+    /* ------------------------ 免费体验（公共接口池） ------------------------ */
+
+    /** 当前额度和设备指纹（只给掩码，够展示就行）。 */
+    @JavascriptInterface
+    public String freeQuotaState() {
+        try {
+            return FreeApi.quotaState(activity).toString();
+        } catch (Throwable error) {
+            return "{\"available\":false}";
+        }
+    }
+
+    /** 每轮用户提问扣一次；Agent 内部多次请求不再重复扣。 */
+    @JavascriptInterface
+    public String consumeFreeQuota() {
+        try {
+            return FreeApi.consumeQuota(activity).toString();
+        } catch (Throwable error) {
+            return "{\"available\":false,\"ok\":false}";
+        }
+    }
+
+    @JavascriptInterface
+    public String freePoolState() {
+        try {
+            return FreeApi.poolState(activity).toString();
+        } catch (Throwable error) {
+            return "{\"count\":0}";
+        }
+    }
+
+    /**
+     * 把主应用的 API 配置共享给原生 QQ 机器人。
+     * QQ 面板和主界面是不同 file:// 页面，localStorage 不互通；由主页面在加载/保存配置时
+     * 调用这里，原生用 Keystore 存一份，QQ 服务在没单独填 Key 时自动复用。
+     */
+    @JavascriptInterface
+    public void saveSharedAiConfig(String raw) {
+        try {
+            JSONObject in = new JSONObject(raw == null || raw.isEmpty() ? "{}" : raw);
+            JSONObject out = new JSONObject();
+            String apiKey = in.optString("apiKey", "").trim();
+            String baseUrl = in.optString("baseUrl", "").trim();
+            String model = in.optString("model", "").trim();
+            String customModel = in.optString("customModel", "").trim();
+            out.put("apiKey", apiKey);
+            out.put("baseUrl", baseUrl);
+            out.put("model", model);
+            out.put("customModel", customModel);
+            com.deepsleep.app.qqofficial.QqOfficialSecureStore.INSTANCE.put(
+                    activity, "main_ai_config", out.toString());
+        } catch (Throwable ignored) {
+            // 共享失败不影响主应用；QQ 面板仍可单独填写。
+        }
+    }
+
+    /** 异步逐节点测速，结果回推 free-probe 事件（设置页展示）。 */
+    @JavascriptInterface
+    public void probeFreePool() {
+        httpExecutor.execute(() -> {
+            try {
+                JSONObject payload = new JSONObject();
+                payload.put("type", "free-probe");
+                payload.put("results", FreeApi.probePool(activity));
+                emit(payload);
+            } catch (Throwable ignored) {
+                // ignore
+            }
+        });
+    }
+
+    /** 异步拉取 api_pool.json，结果回推 free-pool 事件。 */
+    @JavascriptInterface
+    public void refreshFreePool(final String configUrl) {
+        httpExecutor.execute(() -> {
+            String[] error = new String[]{""};
+            int count = FreeApi.refreshPool(activity, configUrl, error);
+            try {
+                JSONObject payload = new JSONObject();
+                payload.put("type", "free-pool");
+                payload.put("ok", count >= 0);
+                payload.put("count", Math.max(0, count));
+                payload.put("error", error[0] == null ? "" : error[0]);
+                payload.put("state", FreeApi.poolState(activity));
+                emit(payload);
+            } catch (Throwable ignored) {
+                // ignore
+            }
+        });
+    }
+
+    /**
+     * 免费对话：原生层自己挑节点、自己重试，不受 CORS 限制。
+     * 结果通过 free-chat 事件回传（requestId 对齐前端请求）。
+     */
+    @JavascriptInterface
+    public void freeChat(final String requestId, final String messagesJson) {
+        final String id = requestId == null ? "" : requestId;
+        httpExecutor.execute(() -> {
+            JSONObject result;
+            try {
+                JSONObject request = new JSONObject(messagesJson == null ? "{}" : messagesJson);
+                JSONArray messages = request.optJSONArray("messages");
+                if (messages == null) messages = new JSONArray();
+                String system = request.optString("system", "");
+                result = FreeApi.chat(activity, messages, system);
+            } catch (Throwable error) {
+                result = new JSONObject();
+                try {
+                    result.put("ok", false);
+                    result.put("code", "BAD_REQUEST");
+                    result.put("error", error.getMessage() == null ? "请求参数有误" : error.getMessage());
+                } catch (Throwable ignored) {
+                    // ignore
+                }
+            }
+            try {
+                result.put("type", "free-chat");
+                result.put("id", id);
+                JSONObject quota = FreeApi.quotaState(activity);
+                result.put("quota", quota);
+                emit(result);
+            } catch (Throwable ignored) {
+                // ignore
+            }
+        });
     }
 
     /* ---------------------- 公告 / 更新提醒 ---------------------- */

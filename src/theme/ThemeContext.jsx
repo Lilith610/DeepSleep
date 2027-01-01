@@ -1,4 +1,5 @@
 import React, { createContext, useCallback, useContext, useEffect, useMemo, useState } from 'react'
+import { pushTheme, onNativeTheme } from '../lib/nativeui.js'
 
 const ThemeContext = createContext(null)
 
@@ -79,6 +80,16 @@ export function ThemeProvider({ children }) {
 
   const resolvedTheme = mode === 'system' ? (systemDark ? 'dark' : 'light') : mode
 
+  // 启动时把网页主题同步给原生壳；原生改主题时反向更新网页。
+  useEffect(() => { pushTheme(mode) }, [mode])
+  useEffect(() => onNativeTheme((detail) => {
+    const next = detail?.mode
+    if (!next || next === mode) return
+    if (!THEME_OPTIONS.some((item) => item.id === next)) return
+    setModeState(next)
+    try { localStorage.setItem(STORAGE_KEY, next) } catch { /* ignore */ }
+  }), [mode])
+
   useEffect(() => {
     const root = document.documentElement
     root.dataset.theme = resolvedTheme
@@ -94,6 +105,7 @@ export function ThemeProvider({ children }) {
     // 主题切换只改变量，不做整页快照动画；这是性能优先的关键。
     root.classList.add('theme-instant')
     setModeState(next)
+    pushTheme(next)
     try {
       localStorage.setItem(STORAGE_KEY, next)
     } catch {

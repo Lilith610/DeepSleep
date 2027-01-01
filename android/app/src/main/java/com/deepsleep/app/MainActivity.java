@@ -26,6 +26,8 @@ import androidx.appcompat.app.AppCompatActivity;
 import androidx.core.app.ActivityCompat;
 import androidx.core.content.ContextCompat;
 
+import com.deepsleep.app.qqofficial.QqOfficialBridge;
+
 import java.util.ArrayList;
 
 /**
@@ -63,6 +65,15 @@ public class MainActivity extends AppCompatActivity {
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
         setContentView(R.layout.activity_main);
+        com.deepsleep.app.core.Store.INSTANCE.init(this);
+        try {
+            org.json.JSONObject qq = com.deepsleep.app.qqofficial.QqOfficialConfig.INSTANCE.load(this);
+            if (qq.optBoolean("autoStart", true)
+                    && !qq.optString("appId", "").isEmpty()
+                    && !qq.optString("appSecret", "").isEmpty()) {
+                com.deepsleep.app.qqofficial.QqOfficialService.Companion.start(this);
+            }
+        } catch (Throwable ignored) {}
 
         webView = findViewById(R.id.webview);
         WebSettings settings = webView.getSettings();
@@ -107,6 +118,19 @@ public class MainActivity extends AppCompatActivity {
                         "(function(){try{var r=document.getElementById('root');"
                         + "return 'rootChildren=' + (r?r.children.length:-1);}catch(e){return 'probe-error '+e;}})()",
                         value -> logWeb("probe " + value));
+                // 主界面和 QQ 面板是两个 file:// 页面，localStorage 不互通。
+                // 把主界面的 API 配置同步给原生，QQ 机器人没单独填 Key 时自动复用。
+                view.evaluateJavascript(
+                        "(function(){try{function sync(){try{var raw=localStorage.getItem('dsc.api.config');"
+                        + "var cfg=raw?JSON.parse(raw):{};"
+                        + "cfg.model=localStorage.getItem('dsc.model')||'';"
+                        + "if(window.DeepSleepAndroid&&window.DeepSleepAndroid.saveSharedAiConfig){"
+                        + "window.DeepSleepAndroid.saveSharedAiConfig(JSON.stringify(cfg));}}catch(e){}}"
+                        + "if(!window.__dsAiSharedHook){window.__dsAiSharedHook=1;"
+                        + "try{var orig=Storage.prototype.setItem;"
+                        + "Storage.prototype.setItem=function(k,v){orig.call(this,k,v);"
+                        + "if(this===localStorage&&(k==='dsc.api.config'||k==='dsc.model'))sync();};}catch(e){}"
+                        + "window.addEventListener('focus',sync);}sync();}catch(e){}})()", null);
             }
 
             @Override
@@ -166,6 +190,9 @@ public class MainActivity extends AppCompatActivity {
 
         deviceBridge = new DeviceBridge(this, webView);
         webView.addJavascriptInterface(deviceBridge, "DeepSleepAndroid");
+        webView.addJavascriptInterface(new NativeUIBridge(this, webView), "DeepSleepUI");
+        // 主界面只读 QQ 机器人会话，用来同步“默认隐藏”的机器人对话。
+        webView.addJavascriptInterface(new QqOfficialBridge(this), "DeepSleepQqOfficial");
 
         webView.loadUrl("file:///android_asset/www/index.html");
 
@@ -280,6 +307,24 @@ public class MainActivity extends AppCompatActivity {
     protected void onResume() {
         super.onResume();
         if (deviceBridge != null) deviceBridge.notifyAccessibilityChange();
+        // 用户刚在系统设置里授予悬浮窗权限返回时，把之前已勾选的机器人悬浮球真正拉起来。
+        try {
+            if (com.deepsleep.app.core.Store.INSTANCE.getBotFloatEnabled()
+                    && BotFloatingService.canDrawOverlays(this)
+                    && !BotFloatingService.isRunning()) {
+                BotFloatingService.start(this);
+            }
+        } catch (Throwable ignored) {
+            // 权限或服务状态异常时不影响主界面
+        }
+    }
+
+    public void openMusicPlayer() {
+        startActivity(new Intent(this, MusicActivity.class));
+    }
+
+    public void openQqBot() {
+        startActivity(new Intent(this, com.deepsleep.app.qqofficial.QqOfficialActivity.class));
     }
 
     public void toastOnUi(final String message) {

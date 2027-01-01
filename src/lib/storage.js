@@ -105,7 +105,7 @@ export async function clearStoredSessions() {
 }
 
 export function loadApiConfig() {
-  const fallback = { apiKey: '', baseUrl: 'https://api.deepseek.com', remember: true }
+  const fallback = { apiKey: '', baseUrl: 'https://api.deepseek.com', remember: true, customModel: '' }
   try {
     const raw = localStorage.getItem(API_KEY)
     if (!raw) return fallback
@@ -114,6 +114,7 @@ export function loadApiConfig() {
       apiKey: typeof parsed.apiKey === 'string' ? parsed.apiKey : '',
       baseUrl: typeof parsed.baseUrl === 'string' && parsed.baseUrl ? parsed.baseUrl : fallback.baseUrl,
       remember: parsed.remember !== false,
+      customModel: typeof parsed.customModel === 'string' ? parsed.customModel : '',
     }
   } catch {
     return fallback
@@ -130,6 +131,7 @@ export function saveApiConfig(config) {
       apiKey: config.apiKey || '',
       baseUrl: config.baseUrl || 'https://api.deepseek.com',
       remember: true,
+      customModel: config.customModel || '',
     }))
   } catch {
     // ignore

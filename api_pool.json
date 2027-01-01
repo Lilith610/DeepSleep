@@ -1,0 +1,7 @@
+[
+  { "url": "https://api.kilo.ai/api/gateway", "key": "", "model": "kilo-auto/free" },
+  { "url": "https://text.pollinations.ai/openai", "key": "", "model": "openai" },
+  { "url": "https://oai.endpoints.kepler.ai.cloud.ovh.net/v1", "key": "", "model": "gpt-oss-120b" },
+  { "url": "https://oai.endpoints.kepler.ai.cloud.ovh.net/v1", "key": "", "model": "DeepSeek-V4.1-Flash-1017" },
+  { "url": "https://vireonix.ai/v1", "key": "", "model": "auto" }
+]

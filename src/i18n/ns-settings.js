@@ -111,6 +111,11 @@ export default {
     '想在手机上跑完整 Agent 环境，可以试试 DSHA：免 ROOT、免 Termux，内置 Ubuntu 与 proroot。':
       'To run a full agent environment on a phone, try DSHA: no ROOT, no Termux, with a built-in Ubuntu and proroot.',
     '音乐播放器': 'Music player',
+    'QQ 机器人': 'QQ bot',
+    '接现有协议端 · 人格 / 群管 / 动态': 'Connect an existing protocol endpoint · persona / group admin / moments',
+    'QQ 机器人在 Android 安装版里运行': 'QQ bot runs in the Android build',
+    'QQ 官方机器人': 'QQ Official Bot',
+    '官方 API / 事件网关 · 本地规则、人格与群管': 'Official API / gateway · local rules, persona and moderation',
     '搜索歌曲、上传本地音乐并播放': 'Search songs, upload local music and play',
     '（空文件）': '(empty file)',
   },

@@ -181,7 +181,22 @@ export default function Sidebar({
     const filtered = keyword
       ? sessions.filter((session) => session.title?.toLowerCase().includes(keyword))
       : sessions
-    return groupSessions(filtered)
+    const workByWorkspace = new Map()
+    const loose = []
+    for (const session of filtered) {
+      if (!session.pinned && session.workspace) {
+        const name = String(session.workspace)
+        if (!workByWorkspace.has(name)) workByWorkspace.set(name, [])
+        workByWorkspace.get(name).push(session)
+      } else {
+        loose.push(session)
+      }
+    }
+    const base = groupSessions(loose)
+    const workGroups = [...workByWorkspace.entries()]
+      .sort((a, b) => a[0].localeCompare(b[0], 'zh-Hans-CN'))
+      .map(([name, list]) => [`工作区 · ${name}`, list.sort((a, b) => (b.updatedAt || 0) - (a.updatedAt || 0))])
+    return { pinned: base.pinned, groups: [...workGroups, ...base.groups] }
   }, [sessions, query])
 
   const visibleIds = [...pinned, ...groups.flatMap(([, list]) => list)].map((session) => session.id)

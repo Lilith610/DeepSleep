@@ -7,7 +7,10 @@ import android.net.Uri;
 import android.os.Build;
 import android.os.Environment;
 import android.provider.MediaStore;
+import android.provider.DocumentsContract;
+import android.provider.Settings;
 import android.webkit.MimeTypeMap;
+import android.widget.Toast;
 
 import org.json.JSONArray;
 import org.json.JSONObject;
@@ -23,8 +26,8 @@ import java.util.Arrays;
 import java.util.Comparator;
 
 /**
- * 应用私有工作区：工作模式产生的文件默认落在这里。
- * 目录：/data/data/<pkg>/files/workspace（随应用卸载删除，不需要任何存储权限）
+ * 工作区：工作模式产生的文件直接落在公共下载目录，卸载应用不会丢。
+ * 目录：/sdcard/Download/DeepSleep-Workspace
  *
  * 所有路径参数都会先做规范化，禁止跳出 workspace。
  */
@@ -36,10 +39,26 @@ public final class AppWorkspace {
     private AppWorkspace() {}
 
     public static File dir(Context context) {
-        File root = new File(context.getFilesDir(), DIR_NAME);
+        File root = new File(Environment.getExternalStoragePublicDirectory(
+                Environment.DIRECTORY_DOWNLOADS), "DeepSleep-Workspace");
         if (!root.exists()) {
             //noinspection ResultOfMethodCallIgnored
             root.mkdirs();
+        }
+        // 旧版私有工作区里的文件顺手迁移到下载目录，升级后不丢。
+        try {
+            File legacy = new File(context.getFilesDir(), DIR_NAME);
+            if (legacy.isDirectory() && !legacy.getCanonicalPath().equals(root.getCanonicalPath())) {
+                File[] old = legacy.listFiles();
+                if (old != null) {
+                    for (File child : old) {
+                        File dest = new File(root, child.getName());
+                        if (!dest.exists()) copyTree(child, dest);
+                    }
+                }
+            }
+        } catch (Throwable ignored) {
+            // 迁移失败不影响继续使用新目录。
         }
         return root;
     }
@@ -157,40 +176,59 @@ public final class AppWorkspace {
         return file.delete();
     }
 
-    /** 把工作区导出到「下载/DeepSleep-Workspace」并用系统文件管理器打开它。 */
+    /** 打开「下载/DeepSleep-Workspace」；没有所有文件权限时先去授权。 */
     public static String openFolder(Context context, boolean forceExport) {
-        File root = dir(context);
         try {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R
+                    && !Environment.isExternalStorageManager()) {
+                try {
+                    Intent grant = new Intent(Settings.ACTION_MANAGE_APP_ALL_FILES_ACCESS_PERMISSION);
+                    grant.setData(Uri.parse("package:" + context.getPackageName()));
+                    grant.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+                    context.startActivity(grant);
+                    Toast.makeText(context, "请允许 DeepSleep 访问所有文件，授权后回来再点一次", Toast.LENGTH_LONG).show();
+                } catch (Throwable ignored) {
+                    Toast.makeText(context, "请在系统设置里允许 DeepSleep 访问所有文件", Toast.LENGTH_LONG).show();
+                }
+                return error("请先授予所有文件访问权限");
+            }
+            File root = dir(context);
+            if (!root.exists() && !root.mkdirs()) {
+                Toast.makeText(context, "无法创建下载目录，请检查文件访问权限", Toast.LENGTH_LONG).show();
+                return error("无法创建 " + root.getAbsolutePath());
+            }
             if (forceExport) {
                 File target = new File(Environment.getExternalStoragePublicDirectory(
                         Environment.DIRECTORY_DOWNLOADS), "DeepSleep-Workspace");
-                //noinspection ResultOfMethodCallIgnored
-                target.mkdirs();
-                copyTree(root, target);
+                if (!root.getAbsolutePath().equals(target.getAbsolutePath())) {
+                    try { copyTree(root, target); } catch (Throwable ignored) {}
+                }
             }
-            Uri uri;
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-                ContentValues values = new ContentValues();
-                values.put(MediaStore.MediaColumns.RELATIVE_PATH,
-                        Environment.DIRECTORY_DOWNLOADS + "/DeepSleep-Workspace");
-                uri = Uri.parse("content://com.android.externalstorage.documents/document/"
-                        + Uri.encode("primary:" + Environment.DIRECTORY_DOWNLOADS + "/DeepSleep-Workspace"));
-            } else {
-                uri = Uri.fromFile(forceExport
-                        ? new File(Environment.getExternalStoragePublicDirectory(
-                                Environment.DIRECTORY_DOWNLOADS), "DeepSleep-Workspace")
-                        : root);
-            }
-            Intent intent = new Intent(Intent.ACTION_VIEW);
-            intent.setDataAndType(uri, "resource/folder");
-            intent.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION
+            Uri uri = DocumentsContract.buildDocumentUri(
+                    "com.android.externalstorage.documents",
+                    "primary:" + Environment.DIRECTORY_DOWNLOADS + "/DeepSleep-Workspace");
+            // 先尝试让系统文件管理器直接显示目录；不认 directory 类型时退回系统目录选择器。
+            Intent direct = new Intent(Intent.ACTION_VIEW);
+            direct.setDataAndType(uri, "vnd.android.document/directory");
+            direct.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION
                     | Intent.FLAG_GRANT_WRITE_URI_PERMISSION | Intent.FLAG_ACTIVITY_NEW_TASK);
-            context.startActivity(Intent.createChooser(intent, "打开工作目录")
-                    .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
+            if (direct.resolveActivity(context.getPackageManager()) != null) {
+                context.startActivity(Intent.createChooser(direct, "打开工作目录")
+                        .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
+            } else {
+                Intent picker = new Intent(Intent.ACTION_OPEN_DOCUMENT_TREE);
+                picker.putExtra("android.provider.extra.INITIAL_URI", uri);
+                picker.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION
+                        | Intent.FLAG_GRANT_WRITE_URI_PERMISSION
+                        | Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION
+                        | Intent.FLAG_ACTIVITY_NEW_TASK);
+                context.startActivity(picker);
+                Toast.makeText(context, "请选择 DeepSleep-Workspace 文件夹", Toast.LENGTH_LONG).show();
+            }
             JSONObject result = new JSONObject();
             result.put("ok", true);
             result.put("root", root.getAbsolutePath());
-            result.put("exported", forceExport);
+            result.put("exported", false);
             return result.toString();
         } catch (Exception e) {
             return error(e);

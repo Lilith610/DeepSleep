@@ -18,6 +18,7 @@ export const MODELS = [
 ]
 
 export const DEFAULT_MODEL = 'deepseek-flash'
+export const CUSTOM_MODEL = 'custom'
 
 /** 网络中途断掉的统一文案：Android 切后台时系统常把 WebView 的连接掐掉，不用吓得用户以为断网。 */
 export const NETWORK_ERROR_TEXT = '连接被系统掐断了（多半是切到后台导致的）。已保留已收到的内容，切回前台点「重试」或直接再发一条就行。'
@@ -68,12 +69,11 @@ function friendlyError(status, body) {
 }
 
 export async function testConnection({ apiKey, baseUrl }) {
-  if (!apiKey) throw new Error('请先填写 API Key')
   let response
   try {
-    response = await fetch(endpoint(baseUrl, '/models'), {
-      headers: { Authorization: `Bearer ${apiKey}` },
-    })
+    const headers = {}
+    if (apiKey) headers.Authorization = `Bearer ${apiKey}`
+    response = await fetch(endpoint(baseUrl, '/models'), { headers })
   } catch (error) {
     if (error?.name === 'AbortError') throw error
     throw new Error('无法连接 API：请检查网络，或确认 Base URL 允许浏览器跨域访问。')
@@ -386,27 +386,27 @@ export async function streamChat({
   onReasoning,
   onSearch,
 }) {
-  if (!apiKey) throw new Error('NO_API_KEY')
   // DeepSeek 官方的服务端联网工具：搜索与抓取都在服务端完成，客户端不执行工具。
   // 官方要求联网时使用 deepseek-flash，所以这里强制切换，避免 400。
-  const effectiveModel = webSearch ? 'deepseek-flash' : model
-  const tools = webSearch
+  // 第三方（OpenAI 兼容）接口不认识的 stream_options / thinking / 专用工具一律不发。
+  const deepSeekForSearch = webSearch && (/deepseek\.com/i.test(String(baseUrl)) || /^deepseek/i.test(String(model)))
+  const deepSeek = /deepseek\.com/i.test(String(baseUrl)) || /^deepseek/i.test(String(model))
+  const effectiveModel = deepSeekForSearch ? 'deepseek-flash' : model
+  const tools = deepSeekForSearch
     ? [{ type: 'deepseek_web_search' }, { type: 'deepseek_read_url' }]
     : null
   let response
   try {
+    const headers = { 'Content-Type': 'application/json' }
+    if (apiKey) headers.Authorization = `Bearer ${apiKey}`
     response = await fetch(endpoint(baseUrl, '/chat/completions'), {
       method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
-        Authorization: `Bearer ${apiKey}`,
-      },
+      headers,
       body: JSON.stringify({
         model: effectiveModel,
         messages,
         stream: true,
-        stream_options: { include_usage: true },
-        thinking: { type: deepThink ? 'enabled' : 'disabled' },
+        ...(deepSeek ? { stream_options: { include_usage: true }, thinking: { type: deepThink ? 'enabled' : 'disabled' } } : {}),
         max_tokens: 8192,
         ...(tools ? { tools } : {}),
       }),
@@ -431,6 +431,7 @@ export async function streamChat({
   let reasoning = ''
   let usage = null
   let finished = false
+  let finishReason = ''
   const sources = []
   const seenSources = new Set()
   const annotations = []
@@ -516,7 +517,10 @@ export async function streamChat({
           onSearch?.({ phase: 'citations', count: sources.length })
         }
       }
-      if (choice.finish_reason) finished = true
+      if (choice.finish_reason) {
+        finishReason = choice.finish_reason
+        finished = true
+      }
     }
   }
 
@@ -537,7 +541,7 @@ export async function streamChat({
   } finally {
     try { reader.releaseLock() } catch { /* ignore */ }
   }
-  return { content, reasoning, usage, sources, annotations, model: effectiveModel }
+  return { content, reasoning, usage, sources, annotations, model: effectiveModel, finishReason }
 }
 
 export function conversationApiMessagesForRetry(session) {
@@ -557,20 +561,19 @@ export async function requestChatWithTools({
   tools,
   signal,
 }) {
-  if (!apiKey) throw new Error('NO_API_KEY')
   let response
+  const deepSeek = /deepseek/i.test(String(baseUrl)) || /^deepseek/i.test(String(model))
   try {
+    const headers = { 'Content-Type': 'application/json' }
+    if (apiKey) headers.Authorization = `Bearer ${apiKey}`
     response = await fetch(endpoint(baseUrl, '/chat/completions'), {
       method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
-        Authorization: `Bearer ${apiKey}`,
-      },
+      headers,
       body: JSON.stringify({
         model,
         messages,
         stream: false,
-        thinking: { type: deepThink ? 'enabled' : 'disabled' },
+        ...(deepSeek ? { thinking: { type: deepThink ? 'enabled' : 'disabled' } } : {}),
         ...(tools?.length ? { tools, tool_choice: 'auto' } : {}),
         max_tokens: 8192,
       }),
@@ -617,21 +620,19 @@ export async function streamChatWithTools({
   onReasoning,
   onToolCall,
 }) {
-  if (!apiKey) throw new Error('NO_API_KEY')
   let response
+  const deepSeek = /deepseek/i.test(String(baseUrl)) || /^deepseek/i.test(String(model))
   try {
+    const headers = { 'Content-Type': 'application/json' }
+    if (apiKey) headers.Authorization = `Bearer ${apiKey}`
     response = await fetch(endpoint(baseUrl, '/chat/completions'), {
       method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
-        Authorization: `Bearer ${apiKey}`,
-      },
+      headers,
       body: JSON.stringify({
         model,
         messages,
         stream: true,
-        stream_options: { include_usage: true },
-        thinking: { type: deepThink ? 'enabled' : 'disabled' },
+        ...(deepSeek ? { stream_options: { include_usage: true }, thinking: { type: deepThink ? 'enabled' : 'disabled' } } : {}),
         ...(tools?.length ? { tools, tool_choice: 'auto' } : {}),
         max_tokens: 8192,
       }),

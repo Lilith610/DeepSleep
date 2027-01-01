@@ -7,6 +7,7 @@ import {
   ChevronRight,
   Copy,
   Database,
+  CreditCard,
   ExternalLink,
   Eye,
   EyeOff,
@@ -51,6 +52,8 @@ import { applyGlassBlur, getGlassBlur, GLASS_MAX, GLASS_MIN } from '../lib/glass
 import { useEscape } from '../lib/hooks.js'
 import { LANGUAGES, useI18n } from '../i18n/I18nContext.jsx'
 import { useAccountName } from '../lib/account.js'
+import { getBotFloatEnabled, getIslandEnabled, hasNativeUI, setIslandEnabled as persistIslandEnabled, setBotFloatEnabled as persistBotFloatEnabled } from '../lib/nativeui.js'
+import FreeTrialPanel from './FreeTrialPanel.jsx'
 import { MASCOT_MODEL_MAX, inspectLive2DZip, readMascotFile, saveMascotModel, useMascotConfig } from '../lib/mascot.js'
 import { THEME_OPTIONS, useTheme } from '../theme/ThemeContext.jsx'
 import {
@@ -160,13 +163,19 @@ export default function SettingsPage({
   onClearAll,
   notify,
   onOpenMusic,
+  onOpenBot,
+  showHiddenSessions = false,
+  onToggleHiddenSessions,
 }) {
   const { mode, setMode, customImage, setCustomImage, clearCustomImage } = useTheme()
   const { language, setLanguage, t } = useI18n()
   const [key, setKey] = useState(apiConfig.apiKey || '')
   const [baseUrl, setBaseUrl] = useState(apiConfig.baseUrl || 'https://api.deepseek.com')
+  const [customModel, setCustomModel] = useState(apiConfig.customModel || '')
   const [remember, setRemember] = useState(apiConfig.remember !== false)
   const [showKey, setShowKey] = useState(false)
+  const [islandEnabled, setIslandEnabledState] = useState(() => getIslandEnabled())
+  const [botFloatEnabled, setBotFloatEnabledState] = useState(() => getBotFloatEnabled())
   const [glassBlur, setGlassBlur] = useState(getGlassBlur)
   const [avatar, setAvatar] = useState(loadAvatar)
   const avatarInputRef = useRef(null)
@@ -371,8 +380,11 @@ export default function SettingsPage({
     }
     setKey(apiConfig.apiKey || '')
     setBaseUrl(apiConfig.baseUrl || 'https://api.deepseek.com')
+    setCustomModel(apiConfig.customModel || '')
     setRemember(apiConfig.remember !== false)
     setShowKey(false)
+    setIslandEnabledState(getIslandEnabled())
+    setBotFloatEnabledState(getBotFloatEnabled())
     setTestState(null)
     setTestMessage('')
     setConfirmClear(false)
@@ -380,7 +392,7 @@ export default function SettingsPage({
 
   useEffect(() => {
     if (!open) return
-    if (apiConfig.apiKey) loadBalance(apiConfig.apiKey, apiConfig.baseUrl)
+    if (apiConfig.apiKey && /deepseek/i.test(String(apiConfig.baseUrl))) loadBalance(apiConfig.apiKey, apiConfig.baseUrl)
     else setBalance({ status: 'idle', data: null, error: '' })
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [open, apiConfig.apiKey, apiConfig.baseUrl])
@@ -429,9 +441,9 @@ export default function SettingsPage({
       setTestMessage(t('Base URL 需要以 http:// 或 https:// 开头'))
       return
     }
-    onSaveApiConfig({ apiKey: key.trim(), baseUrl: normalized, remember })
+    onSaveApiConfig({ apiKey: key.trim(), baseUrl: normalized, customModel: customModel.trim(), remember })
     notify?.(t('API 设置已保存'), 'success')
-    loadBalance(key.trim(), normalized)
+    if (key.trim() && /deepseek/i.test(normalized)) loadBalance(key.trim(), normalized)
   }
 
   const test = async () => {
@@ -441,7 +453,7 @@ export default function SettingsPage({
       const models = await testConnection({ apiKey: key.trim(), baseUrl })
       const names = models.map((model) => model.id).filter(Boolean)
       setTestState('success')
-      setTestMessage(names.length ? `连接成功：${names.slice(0, 4).join('、')}` : '连接成功，API Key 有效')
+      setTestMessage(names.length ? `连接成功，可用模型：${names.slice(0, 6).join('、')}` : '连接成功')
     } catch (error) {
       setTestState('error')
       setTestMessage(error.message || '连接失败，请检查网络与配置')
@@ -742,6 +754,28 @@ export default function SettingsPage({
               <input value={baseUrl} onChange={(event) => setBaseUrl(event.target.value)} spellCheck={false} aria-label="API Base URL" />
             </div>
           </div>
+          <div className="setting-field mt-3">
+            <label>{t('自定义模型 ID（GPT / 第三方 / 本地）')}</label>
+            <div className="text-field">
+              <KeyRound size={13} className="text-[var(--text-muted)]" />
+              <input
+                value={customModel}
+                onChange={(event) => setCustomModel(event.target.value)}
+                spellCheck={false}
+                placeholder="例如 gpt-4o-mini / qwen2.5:3b"
+                aria-label="自定义模型 ID"
+              />
+            </div>
+            <div className="mt-2 flex flex-wrap items-center gap-2">
+              <button type="button" className="settings-button" onClick={() => { setBaseUrl('https://api.openai.com/v1'); setCustomModel('gpt-4o-mini') }}>GPT 预设</button>
+              <button type="button" className="settings-button" onClick={() => { setBaseUrl('https://api.openai.com/v1'); setCustomModel('gpt-4o') }}>GPT-4o</button>
+              <button type="button" className="settings-button" onClick={() => { setBaseUrl('http://127.0.0.1:11434/v1'); setCustomModel(customModel || 'qwen2.5:3b') }}>本地 Ollama</button>
+              <button type="button" className="settings-button" onClick={() => { setBaseUrl('http://127.0.0.1:1234/v1'); setCustomModel(customModel || 'local-model') }}>LM Studio</button>
+            </div>
+            <p className="mt-2 text-[10px] leading-relaxed text-[var(--text-muted)]">
+              {t('OpenAI 兼容接口：GPT 填 API Key + 模型 ID；本地 Ollama / LM Studio 可不填 Key。保存后在输入框的模型栏切到「自定义」。')}
+            </p>
+          </div>
           <label className="settings-check mt-3">
             <span className={cn('settings-checkbox', remember && 'is-checked')}>{remember && <Check size={9} />}</span>
             <input type="checkbox" className="hidden" checked={remember} onChange={(event) => setRemember(event.target.checked)} />
@@ -806,7 +840,7 @@ export default function SettingsPage({
 
         <div className="settings-grid">
 
-        <section className="settings-section">
+        <section className="settings-section" id="settings-appearance">
           <div className="settings-label"><Sun size={13} />{t('外观')}</div>
           <SegmentedControl
             options={themeOptions}
@@ -855,7 +889,7 @@ export default function SettingsPage({
             </div>
           )}
         </section>
-          <section className="settings-section">
+          <section className="settings-section" id="settings-language">
             <div className="settings-label"><Languages size={13} />{t('界面语言')}</div>
           <SegmentedControl
             options={languageOptions}
@@ -867,7 +901,7 @@ export default function SettingsPage({
           </section>
         </div>
 
-        <section className="settings-section">
+        <section className="settings-section" id="settings-mascot">
           <div className="settings-label"><ImageIcon size={13} />{t('看板娘')}</div>
           <div className="mascot-setting-row">
             <span>{t('显示看板娘')}</span>
@@ -956,7 +990,7 @@ export default function SettingsPage({
           <div className="settings-note"><ShieldCheck size={11} />{t('看板娘在本机渲染，不上传、不联网；限制 30 帧，页面切到后台会自动暂停。')}</div>
         </section>
 
-        <section className="settings-section">
+        <section className="settings-section" id="settings-device">
           <div className="settings-label"><ShieldCheck size={13} />{t('设备能力')}</div>
           <div className="settings-native-grid">
             {nativeItems.map((item) => (
@@ -1065,7 +1099,12 @@ export default function SettingsPage({
           </div>
         </section>
 
-        <section className="settings-section">
+        <section className="settings-section" id="settings-free">
+          <div className="settings-label"><CreditCard size={13} />{t('免费试用')}</div>
+          <FreeTrialPanel notify={notify} />
+        </section>
+
+        <section className="settings-section" id="settings-data">
           <div className="settings-label"><Database size={13} />{t('数据')}</div>
           <div className="settings-data-count">
             <span>{sessions.length} {t('个对话')}</span>
@@ -1073,6 +1112,24 @@ export default function SettingsPage({
             <span>{importCount} {t('个导入')}</span>
             {sessions[0]?.updatedAt && <span className="ml-auto">{formatShortDate(sessions[0].updatedAt)}</span>}
           </div>
+          <label className="settings-check" style={{ padding: '10px 0' }}>
+            <span className={cn('settings-checkbox', islandEnabled && 'is-checked')}>{islandEnabled && <Check size={9} />}</span>
+            <input
+              type="checkbox"
+              className="hidden"
+              checked={islandEnabled}
+              onChange={(event) => {
+                const next = event.target.checked
+                setIslandEnabledState(next)
+                persistIslandEnabled(next)
+                notify?.(next ? t('灵动岛已开启') : t('灵动岛已关闭，只保留通知栏'), 'info')
+              }}
+            />
+            <span>
+              <strong style={{ display: 'block' }}>{t('灵动岛悬浮窗')}</strong>
+              <small style={{ opacity: .68 }}>{t('开启后：放歌显示封面/波浪/歌词，工作时显示任务进度；关闭后只在通知栏显示')}</small>
+            </span>
+          </label>
           <button type="button" className="settings-import-row" onClick={onOpenMusic}>
             <span className="settings-import-icon"><Music2 size={16} strokeWidth={1.5} /></span>
             <span className="min-w-0 flex-1 text-left">
@@ -1081,6 +1138,50 @@ export default function SettingsPage({
             </span>
             <ChevronRight size={15} className="text-[var(--text-muted)]" />
           </button>
+          <label className="settings-check" style={{ padding: '10px 0' }}>
+            <span className={cn('settings-checkbox', showHiddenSessions && 'is-checked')}>{showHiddenSessions && <Check size={9} />}</span>
+            <input
+              type="checkbox"
+              className="hidden"
+              checked={showHiddenSessions}
+              onChange={(event) => onToggleHiddenSessions?.(event.target.checked)}
+            />
+            <span>
+              <strong style={{ display: 'block' }}>{t('显示机器人对话')}</strong>
+              <small style={{ opacity: .68 }}>{t('默认隐藏；开启后侧边栏会显示 QQ 群聊/单聊同步出来的会话')}</small>
+            </span>
+          </label>
+          <button type="button" className="settings-import-row" onClick={onOpenBot}>
+            <span className="settings-import-icon"><MessageCircle size={16} strokeWidth={1.5} /></span>
+            <span className="min-w-0 flex-1 text-left">
+              <strong>{t('QQ 官方机器人')}</strong>
+              <small>{t('官方 API / 事件网关 · 本地规则、人格与群管')}</small>
+            </span>
+            <ChevronRight size={15} className="text-[var(--text-muted)]" />
+          </button>
+          <label className="settings-check" style={{ padding: '10px 0', opacity: hasNativeUI() ? 1 : .5 }}>
+            <span className={cn('settings-checkbox', botFloatEnabled && 'is-checked')}>{botFloatEnabled && <Check size={9} />}</span>
+            <input
+              type="checkbox"
+              className="hidden"
+              disabled={!hasNativeUI()}
+              checked={botFloatEnabled}
+              onChange={(event) => {
+                if (!hasNativeUI()) {
+                  notify?.(t('悬浮窗仅 Android 安装版可用'), 'info')
+                  return
+                }
+                const next = event.target.checked
+                setBotFloatEnabledState(next)
+                persistBotFloatEnabled(next)
+                notify?.(next ? t('机器人悬浮窗已开启；首次使用请允许“显示在其他应用上层”') : t('机器人悬浮窗已关闭'), 'info')
+              }}
+            />
+            <span>
+              <strong style={{ display: 'block' }}>{t('机器人悬浮窗')}</strong>
+              <small style={{ opacity: .68 }}>{t('开启后机器人头像会显示在任意应用上方；长按拖动，点按展开管理面板')}</small>
+            </span>
+          </label>
           <button type="button" className="settings-import-row" onClick={() => importRef.current?.click()}>
             <span className="settings-import-icon"><UploadCloud size={16} strokeWidth={1.5} /></span>
             <span className="min-w-0 flex-1 text-left">
@@ -1103,7 +1204,7 @@ export default function SettingsPage({
           </div>
         </section>
 
-        <section className="settings-section settings-workspace">
+        <section className="settings-section settings-workspace" id="settings-workspace">
           <div className="settings-label"><FolderOpen size={13} />{t('应用私目录 · 工作文件')}</div>
           <div className="settings-workspace-head">
             <div className="settings-workspace-path-wrap">
@@ -1174,13 +1275,13 @@ export default function SettingsPage({
           )}
 
           <p className="settings-workspace-note">
-            {t('工作模式生成的文件默认存在应用私有目录，卸载应用会一并删除；要长期保留请点「打开目录」导出到下载目录。')}
+            {t('工作区直接建在 Download/DeepSleep-Workspace，卸载应用不会删除。工作模式下每个对话会使用自己选中的小工作区。')}
           </p>
         </section>
 
         <GenSettings notify={notify} />
 
-        <section className="settings-section">
+        <section className="settings-section" id="settings-links">
           <div className="settings-label"><Github size={13} />{t('开源与链接')}</div>
           <div className="settings-link-grid">
             <div className="settings-link-card">
@@ -1212,7 +1313,7 @@ export default function SettingsPage({
           </div>
         </section>
 
-        <section className="settings-section settings-about-card">
+        <section className="settings-section settings-about-card" id="settings-about">
           <div className="settings-label"><Info size={13} />{t('关于 DeepSleep')}</div>
           <div className="settings-about-hero">
             <span className="settings-about-mark"><BrandMark size={28} /></span>

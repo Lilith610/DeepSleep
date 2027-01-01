@@ -149,6 +149,9 @@ export default function ChatArea({
   onModeChange,
   model = 'deepseek-flash',
   onModelChange,
+  freeQuota = null,
+  apiModel = 'deepseek-flash',
+  customModel = '',
 }) {
   const { t } = useI18n()
   const viewportRef = useRef(null)
@@ -610,6 +613,9 @@ export default function ChatArea({
         model={model}
         onModelChange={onModelChange}
         tokenTotals={tokenTotals}
+        freeQuota={freeQuota}
+        apiModel={apiModel}
+        customModel={customModel}
       />
 
       {speechState.speaking ? (
